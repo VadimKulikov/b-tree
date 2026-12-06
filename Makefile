@@ -1,0 +1,14 @@
+CC = gcc
+CFLAGS = -std=c2x -Wall -Wextra -Wpedantic -g
+
+SOURCES := $(wildcard *.c)
+HEADERS := $(wildcard *.h)
+TARGET := build/b-tree
+
+$(TARGET): $(SOURCES) $(HEADERS) Makefile
+	mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(SOURCES) $(LDLIBS) -o $@
+
+.PHONY: run
+run: $(TARGET)
+	./$(TARGET)

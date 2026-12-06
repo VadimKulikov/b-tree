@@ -1,0 +1,13 @@
+If:
+  PathMatch: .*\.h$
+CompileFlags:
+  Add:
+    - -xc-header
+
+---
+CompileFlags:
+  Add:
+    - -std=c2x
+    - -Wall
+    - -Wextra
+    - -Wpedantic
