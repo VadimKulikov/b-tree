@@ -1,4 +1,5 @@
 #include "b_tree.h"
+#include "b_tree_helpers.h"
 #include "stack.h"
 #include <stddef.h>
 #include <stdlib.h>
@@ -105,12 +106,10 @@ static size_t find_pos(const b_tree_node *node, int key) {
 }
 
 static bool insert_record_leaf(b_tree_node *node, int key, int value) {
-    size_t size_records = node->size_records;
-    b_tree_record **records = node->records;
-
     size_t pos = find_pos(node, key);
 
     // upsert in leaf
+    b_tree_record **records = node->records;
     if (pos < node->size_records && records[pos]->key == key) {
         records[pos]->value = value;
         return true;
@@ -123,36 +122,17 @@ static bool insert_record_leaf(b_tree_node *node, int key, int value) {
     }
     r->key = key;
     r->value = value;
-    // perform shift
-    size_t move_to = size_records;
-    while (move_to != pos) {
-        records[move_to] = records[move_to - 1];
-        move_to -= 1;
-    }
-    // insert new record into correct position
-    records[pos] = r;
-    node->size_records += 1;
+    record_insert_at(node, r, pos);
     return true;
 }
 
 static void insert_record_internal(b_tree_node *node, b_tree_record *record,
                                    b_tree_node *right_child) {
-    size_t size_records = node->size_records;
-    b_tree_record **records = node->records;
-
     size_t pos = find_pos(node, record->key);
-    // perform shift
-    size_t move_to = size_records;
-    while (move_to != pos) {
-        records[move_to] = records[move_to - 1];
-        move_to -= 1;
-    }
-    // insert new record into correct position
-    records[pos] = record;
-    node->size_records += 1;
+    record_insert_at(node, record, pos);
 
     // shift children to insert new child;
-    move_to = node->size_children;
+    size_t move_to = node->size_children;
     b_tree_node **children = node->children;
     while (move_to != pos + 1) {
         children[move_to] = children[move_to - 1];
@@ -310,21 +290,11 @@ bool b_tree_find(const b_tree *t, int key, int *result) {
 
 static void borrow_from_left(b_tree_node *left, b_tree_node *parent, size_t separator_idx,
                              b_tree_node *current) {
-    // shift records to the right
-    size_t move_to = current->size_records;
-    while (move_to != 0) {
-        current->records[move_to] = current->records[move_to - 1];
-        move_to -= 1;
-    }
     // move separator into current node
-    current->records[0] = parent->records[separator_idx];
-    current->size_records += 1;
+    record_insert_at(current, parent->records[separator_idx], 0);
 
     // move left sibling last record to parent
-    size_t left_last_idx = left->size_records - 1;
-    parent->records[separator_idx] = left->records[left_last_idx];
-    left->records[left_last_idx] = nullptr;
-    left->size_records -= 1;
+    parent->records[separator_idx] = record_remove_at(left, left->size_records - 1);
     if (is_internal(current)) {
         // shift children to the right and move lefts last children to the first spot
         size_t move_to = current->size_children;
@@ -342,18 +312,11 @@ static void borrow_from_left(b_tree_node *left, b_tree_node *parent, size_t sepa
 
 static void borrow_from_right(b_tree_node *right, b_tree_node *parent, size_t separator_idx,
                               b_tree_node *current) {
-    // move separator into current node
-    current->records[current->size_records] = parent->records[separator_idx];
-    current->size_records += 1;
+    // move separator to the end of current node records
+    record_insert_at(current, parent->records[separator_idx], current->size_records);
 
-    // move left sibling last record to parent
-    parent->records[separator_idx] = right->records[0];
-    // shift all records to the left
-    for (size_t moved = 1; moved < right->size_records; moved++) {
-        right->records[moved - 1] = right->records[moved];
-    }
-    right->records[right->size_records - 1] = nullptr;
-    right->size_records -= 1;
+    // move right sibling first record to parent
+    parent->records[separator_idx] = record_remove_at(right, 0);
 
     if (is_internal(current)) {
         // move right first children to the last spot
@@ -370,27 +333,21 @@ static void borrow_from_right(b_tree_node *right, b_tree_node *parent, size_t se
 static void merge_nodes(b_tree_node *left, b_tree_node *parent, size_t sep_idx,
                         b_tree_node *right) {
     // move separator from parent to the end of left
-    left->records[left->size_records] = parent->records[sep_idx];
-    left->size_records += 1;
+    b_tree_record* separator = record_remove_at(parent, sep_idx);
+    record_insert_at(left, separator, left->size_records);
 
     // copy all right data to the end of left
     memcpy(&left->records[left->size_records], right->records,
            sizeof(*right->records) * right->size_records);
     left->size_records += right->size_records;
     if (is_internal(right)) {
-        memcpy(&left->children[left->size_children], right->children, sizeof(*right->children) * right->size_children);
+        memcpy(&left->children[left->size_children], right->children,
+               sizeof(*right->children) * right->size_children);
         left->size_children += right->size_children;
     }
     free(right->records);
     free(right->children);
     free(right);
-
-    // remove separator from parent
-    for (size_t moved = sep_idx + 1; moved < parent->size_records; moved++) {
-        parent->records[moved - 1] = parent->records[moved];
-    }
-    parent->records[parent->size_records - 1] = nullptr;
-    parent->size_records -= 1;
 
     // remove pointer to the right from parent
     for (size_t moved = sep_idx + 2; moved < parent->size_children; moved++) {
@@ -445,14 +402,7 @@ bool b_tree_delete(b_tree *t, int key) {
     }
 
     // remove record from leaf
-    free(tr.node->records[tr.pos]);
-    size_t moved = tr.pos + 1;
-    while (moved < tr.node->size_records) {
-        tr.node->records[moved - 1] = tr.node->records[moved];
-        moved += 1;
-    }
-    tr.node->records[tr.node->size_records - 1] = nullptr;
-    tr.node->size_records -= 1;
+    free(record_remove_at(tr.node, tr.pos));
 
     // fix underflow
     b_tree_node *current_node = tr.node;
