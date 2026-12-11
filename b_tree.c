@@ -63,6 +63,7 @@ b_tree *new_b_tree(size_t order) {
     }
     tree->root = root;
     tree->order = order;
+    tree->size = 0;
     return tree;
 }
 
@@ -164,7 +165,7 @@ static split_result split_node(b_tree *t, b_tree_node *node) {
 }
 
 static trace_result find_node(b_tree *t, int key) {
-    stack_t *path = stack_new(8);
+    stack_t *path = stack_new(20);
     if (path == nullptr) {
         return (trace_result){.path = nullptr, .node = nullptr, .pos = 0};
     }
@@ -251,6 +252,7 @@ bool b_tree_add(b_tree *t, int key, int value) {
     }
 
     stack_free(tr.path);
+    t->size += 1;
     return true;
 }
 
@@ -374,6 +376,7 @@ bool b_tree_delete(b_tree *t, int key) {
 
     // remove record from leaf
     free(record_remove_at(tr.node, tr.pos));
+    t->size -=1;
 
     // fix underflow
     b_tree_node *current_node = tr.node;

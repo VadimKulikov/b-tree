@@ -23,6 +23,7 @@ typedef struct BTree {
     size_t order;
     size_t max_node_records;
     size_t max_node_children;
+    size_t size;
     b_tree_node *root;
 } b_tree;
 

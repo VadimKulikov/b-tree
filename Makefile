@@ -1,5 +1,5 @@
 CC = gcc
-CFLAGS = -std=c2x -Wall -Wextra -Wpedantic -g
+CFLAGS = -O2 -std=c2x -Wall -Wextra -Wpedantic -g
 
 SOURCES := $(wildcard *.c)
 HEADERS := $(wildcard *.h)
