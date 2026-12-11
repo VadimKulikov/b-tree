@@ -130,16 +130,7 @@ static void insert_record_internal(b_tree_node *node, b_tree_record *record,
                                    b_tree_node *right_child) {
     size_t pos = find_pos(node, record->key);
     record_insert_at(node, record, pos);
-
-    // shift children to insert new child;
-    size_t move_to = node->size_children;
-    b_tree_node **children = node->children;
-    while (move_to != pos + 1) {
-        children[move_to] = children[move_to - 1];
-        move_to -= 1;
-    }
-    children[pos + 1] = right_child;
-    node->size_children += 1;
+    child_insert_at(node, right_child, pos + 1);
 }
 
 // return promoted record and right child
@@ -251,11 +242,9 @@ bool b_tree_add(b_tree *t, int key, int value) {
                 stack_free(tr.path);
                 return false;
             }
-            new_root->records[0] = r.promoted;
-            new_root->children[0] = current_node;
-            new_root->children[1] = r.right_child;
-            new_root->size_children += 2;
-            new_root->size_records += 1;
+            record_insert_at(new_root, r.promoted, 0);
+            child_insert_at(new_root, current_node, 0);
+            child_insert_at(new_root, r.right_child, 1);
             t->root = new_root;
             break;
         }
@@ -296,17 +285,8 @@ static void borrow_from_left(b_tree_node *left, b_tree_node *parent, size_t sepa
     // move left sibling last record to parent
     parent->records[separator_idx] = record_remove_at(left, left->size_records - 1);
     if (is_internal(current)) {
-        // shift children to the right and move lefts last children to the first spot
-        size_t move_to = current->size_children;
-        while (move_to != 0) {
-            current->children[move_to] = current->children[move_to - 1];
-            move_to -= 1;
-        }
-        size_t left_last_children_idx = left->size_children - 1;
-        current->children[0] = left->children[left_last_children_idx];
-        current->size_children += 1;
-        left->children[left_last_children_idx] = nullptr;
-        left->size_children -= 1;
+        b_tree_node  *moved_child = child_remove_at(left, left->size_children - 1);
+        child_insert_at(current, moved_child, 0);
     }
 }
 
@@ -320,13 +300,8 @@ static void borrow_from_right(b_tree_node *right, b_tree_node *parent, size_t se
 
     if (is_internal(current)) {
         // move right first children to the last spot
-        current->children[current->size_children] = right->children[0];
-        for (size_t moved = 1; moved < right->size_children; moved++) {
-            right->children[moved - 1] = right->children[moved];
-        }
-        right->children[right->size_children - 1] = nullptr;
-        right->size_children -= 1;
-        current->size_children += 1;
+        b_tree_node *moved_child = child_remove_at(right, 0);
+        child_insert_at(current, moved_child, current->size_children);
     }
 }
 
@@ -350,11 +325,7 @@ static void merge_nodes(b_tree_node *left, b_tree_node *parent, size_t sep_idx,
     free(right);
 
     // remove pointer to the right from parent
-    for (size_t moved = sep_idx + 2; moved < parent->size_children; moved++) {
-        parent->children[moved - 1] = parent->children[moved];
-    }
-    parent->children[parent->size_children - 1] = nullptr;
-    parent->size_children -= 1;
+    child_remove_at(parent, sep_idx + 1);
 }
 
 bool b_tree_delete(b_tree *t, int key) {
