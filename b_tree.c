@@ -92,19 +92,24 @@ static bool is_internal(const b_tree_node *node) {
 }
 
 static size_t find_pos(const b_tree_node *node, int key) {
-    size_t pos = 0;
-    for (; pos < node->size_records; pos++) {
-        // found position where our new record should be
-        if (node->records[pos].key >= key) {
-            break;
+    int left = 0;
+    int right = node->size_records - 1;
+    while (left <= right) {
+        int mid = (right + left) / 2;
+        int node_key = node ->records[mid].key;
+        if (node_key == key) {
+            return mid;
+        } else if (node_key > key) {
+            right = mid - 1;
+        } else {
+            left = mid + 1;
         }
     }
-    return pos;
+    // when key not found, left points to the index that key should be at
+    return left;
 }
 
-static void insert_record_leaf(b_tree_node *node, int key, int value) {
-    size_t pos = find_pos(node, key);
-
+static void insert_record_leaf(b_tree_node *node, int key, int value, size_t pos) {
     // upsert in leaf
     b_tree_record *records = node->records;
     if (pos < node->size_records && records[pos].key == key) {
@@ -210,7 +215,7 @@ bool b_tree_add(b_tree *t, int key, int value) {
     }
 
     // current node is the node to insert value to
-    insert_record_leaf(current_node, key, value);
+    insert_record_leaf(current_node, key, value, tr.pos);
 
     while (current_node->size_records > t->max_node_records) {
         // while current node is overflown
