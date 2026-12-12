@@ -6,7 +6,7 @@
 #include <string.h>
 
 typedef struct split_result {
-    b_tree_record *promoted;
+    b_tree_record promoted;
     b_tree_node *right_child;
 } split_result;
 
@@ -24,7 +24,7 @@ static b_tree_node *new_node(b_tree *t) {
     }
 
     // we reserve extra space to gracefully handle case when node overflows and needs to be split
-    b_tree_record **records = malloc(sizeof(b_tree_record *) * (t->max_node_records + 1));
+    b_tree_record *records = malloc(sizeof(b_tree_record) * (t->max_node_records + 1));
     if (records == nullptr) {
         free(node);
         return nullptr;
@@ -75,10 +75,6 @@ static void free_node(b_tree_node *n) {
         free_node(n->children[i]);
     }
     free(n->children);
-    for (size_t i = 0; i < n->size_records; i++) {
-        b_tree_record *r = n->records[i];
-        free(r);
-    }
     free(n->records);
     free(n);
 }
@@ -99,37 +95,34 @@ static size_t find_pos(const b_tree_node *node, int key) {
     size_t pos = 0;
     for (; pos < node->size_records; pos++) {
         // found position where our new record should be
-        if (node->records[pos]->key >= key) {
+        if (node->records[pos].key >= key) {
             break;
         }
     }
     return pos;
 }
 
-static bool insert_record_leaf(b_tree_node *node, int key, int value) {
+static void insert_record_leaf(b_tree_node *node, int key, int value) {
     size_t pos = find_pos(node, key);
 
     // upsert in leaf
-    b_tree_record **records = node->records;
-    if (pos < node->size_records && records[pos]->key == key) {
-        records[pos]->value = value;
-        return true;
+    b_tree_record *records = node->records;
+    if (pos < node->size_records && records[pos].key == key) {
+        records[pos].value = value;
+        return;
     }
 
     // insert new record into node
-    b_tree_record *r = malloc(sizeof(b_tree_record));
-    if (r == nullptr) {
-        return false;
-    }
-    r->key = key;
-    r->value = value;
+    b_tree_record r = (b_tree_record){
+        .key = key,
+        .value = value
+    };
     record_insert_at(node, r, pos);
-    return true;
 }
 
-static void insert_record_internal(b_tree_node *node, b_tree_record *record,
+static void insert_record_internal(b_tree_node *node, b_tree_record record,
                                    b_tree_node *right_child) {
-    size_t pos = find_pos(node, record->key);
+    size_t pos = find_pos(node, record.key);
     record_insert_at(node, record, pos);
     child_insert_at(node, right_child, pos + 1);
 }
@@ -148,8 +141,7 @@ static split_result split_node(b_tree *t, b_tree_node *node) {
     new->size_records = t->order;
     node->size_records = t->order;
 
-    b_tree_record *promoted = node->records[t->order];
-    node->records[t->order] = nullptr;
+    b_tree_record promoted = node->records[t->order];
 
     if (is_internal(node)) {
         // in internal node we also need to copy children
@@ -175,7 +167,7 @@ static trace_result find_node(b_tree *t, int key) {
         //  linear search for correct child index
         pos = find_pos(current_node, key);
         // current node contains needed key
-        if (pos < current_node->size_records && key == current_node->records[pos]->key) {
+        if (pos < current_node->size_records && key == current_node->records[pos].key) {
             return (trace_result){
                 .path = path, .node = current_node, .pos = pos, .contains_key = true};
         }
@@ -191,7 +183,7 @@ static trace_result find_node(b_tree *t, int key) {
     // search in leaf
     pos = find_pos(current_node, key);
     bool contains_key = false;
-    if (pos < current_node->size_records && key == current_node->records[pos]->key) {
+    if (pos < current_node->size_records && key == current_node->records[pos].key) {
         contains_key = true;
     }
 
@@ -212,22 +204,18 @@ bool b_tree_add(b_tree *t, int key, int value) {
 
     // upsert case
     if (tr.contains_key) {
-        current_node->records[tr.pos]->value = value;
+        current_node->records[tr.pos].value = value;
         stack_free(tr.path);
         return true;
     }
 
     // current node is the node to insert value to
-    if (!insert_record_leaf(current_node, key, value)) {
-        // failed to insert, terminate here
-        stack_free(tr.path);
-        return false;
-    }
+    insert_record_leaf(current_node, key, value);
 
     while (current_node->size_records > t->max_node_records) {
         // while current node is overflown
         split_result r = split_node(t, current_node);
-        if (r.promoted == nullptr) {
+        if (r.right_child == nullptr) {
             stack_free(tr.path);
             return false;
         }
@@ -264,9 +252,9 @@ bool b_tree_find(const b_tree *t, int key, int *result) {
 
     while (current_node != nullptr) {
         size_t pos = find_pos(current_node, key);
-        if (pos < current_node->size_records && current_node->records[pos]->key == key) {
+        if (pos < current_node->size_records && current_node->records[pos].key == key) {
             if (result != nullptr) {
-                *result = current_node->records[pos]->value;
+                *result = current_node->records[pos].value;
             }
             return true;
         } else if (pos < current_node->size_children) {
@@ -310,7 +298,7 @@ static void borrow_from_right(b_tree_node *right, b_tree_node *parent, size_t se
 static void merge_nodes(b_tree_node *left, b_tree_node *parent, size_t sep_idx,
                         b_tree_node *right) {
     // move separator from parent to the end of left
-    b_tree_record* separator = record_remove_at(parent, sep_idx);
+    b_tree_record separator = record_remove_at(parent, sep_idx);
     record_insert_at(left, separator, left->size_records);
 
     // copy all right data to the end of left
@@ -365,7 +353,7 @@ bool b_tree_delete(b_tree *t, int key) {
         // current node is leaf with predecessor of removed record
         size_t predecessor_idx = predecessor_node->size_records - 1;
         // swap predecessor record with deleted record
-        b_tree_record *tmp = tr.node->records[tr.pos];
+        b_tree_record tmp = tr.node->records[tr.pos];
         tr.node->records[tr.pos] = predecessor_node->records[predecessor_idx];
         predecessor_node->records[predecessor_idx] = tmp;
 
@@ -375,7 +363,7 @@ bool b_tree_delete(b_tree *t, int key) {
     }
 
     // remove record from leaf
-    free(record_remove_at(tr.node, tr.pos));
+    record_remove_at(tr.node, tr.pos);
     t->size -=1;
 
     // fix underflow

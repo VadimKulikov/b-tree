@@ -14,7 +14,7 @@ struct BTreeNode {
     // current number of records in node;
     size_t size_records;
     size_t size_children;
-    b_tree_record **records;
+    b_tree_record *records;
     b_tree_node **children;
 };
 

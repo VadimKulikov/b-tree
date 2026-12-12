@@ -30,7 +30,7 @@ void run_benchmark() {
         keys[i] = rand();
     }
     struct timespec start = monotonic_now();
-    b_tree *t = new_b_tree(128);
+    b_tree *t = new_b_tree(512);
     for (int i = 0; i < TREE_SIZE; i++) {
         b_tree_add(t, keys[i], rand());
     }
