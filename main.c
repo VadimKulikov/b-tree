@@ -1,5 +1,5 @@
-#include "test.h"
 #include "benchmark.h"
+#include "test.h"
 
 int main(void) {
     run_tests();

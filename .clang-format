@@ -4,3 +4,4 @@ BreakBeforeBraces: Attach
 AllowShortFunctionsOnASingleLine: Empty
 ColumnLimit: 100
 InsertNewlineAtEOF: true
+PointerAlignment: Left

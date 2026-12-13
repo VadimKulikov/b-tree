@@ -2,17 +2,17 @@
 #include <stdint.h>
 #include <stdlib.h>
 
-static const size_t MAX_CAPACITY = SIZE_MAX / sizeof(void *);
+static const size_t MAX_CAPACITY = SIZE_MAX / sizeof(void*);
 
-stack_t *stack_new(size_t capacity) {
+stack_t* stack_new(size_t capacity) {
     if (capacity == 0 || capacity > MAX_CAPACITY) {
         return nullptr;
     }
-    stack_t *s = malloc(sizeof(stack_t));
+    stack_t* s = malloc(sizeof(stack_t));
     if (s == nullptr) {
         return nullptr;
     }
-    void *elements = malloc(sizeof(void *) * capacity);
+    void* elements = malloc(sizeof(void*) * capacity);
     if (elements == nullptr) {
         free(s);
         return nullptr;
@@ -23,7 +23,7 @@ stack_t *stack_new(size_t capacity) {
     return s;
 }
 
-bool stack_push(stack_t *s, void *value) {
+bool stack_push(stack_t* s, void* value) {
     if (s == nullptr || value == nullptr || s->size == MAX_CAPACITY) {
         return false;
     }
@@ -37,7 +37,7 @@ bool stack_push(stack_t *s, void *value) {
         // overflow
         new_capacity = MAX_CAPACITY;
     }
-    void **new_elements = realloc(s->elements, new_capacity * sizeof(void *));
+    void** new_elements = realloc(s->elements, new_capacity * sizeof(void*));
     if (new_elements == nullptr) {
         return false;
     }
@@ -48,17 +48,17 @@ bool stack_push(stack_t *s, void *value) {
     return true;
 }
 
-void *stack_pop(stack_t *s) {
+void* stack_pop(stack_t* s) {
     if (s == nullptr || s->size == 0) {
         return nullptr;
     }
     s->size -= 1;
-    void *value = s->elements[s->size];
+    void* value = s->elements[s->size];
     s->elements[s->size] = nullptr;
     return value;
 }
 
-void stack_free(stack_t *s) {
+void stack_free(stack_t* s) {
     if (s == nullptr) {
         return;
     }

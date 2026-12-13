@@ -14,8 +14,8 @@ struct BTreeNode {
     // current number of records in node;
     size_t size_records;
     size_t size_children;
-    b_tree_record *records;
-    b_tree_node **children;
+    b_tree_record* records;
+    b_tree_node** children;
 };
 
 typedef struct BTree {
@@ -24,11 +24,11 @@ typedef struct BTree {
     size_t max_node_records;
     size_t max_node_children;
     size_t size;
-    b_tree_node *root;
+    b_tree_node* root;
 } b_tree;
 
-b_tree *new_b_tree(size_t order);
-void free_b_tree(b_tree *t);
-bool b_tree_add(b_tree *t, int key, int value);
-bool b_tree_find(const b_tree *t, int key, int *result);
-bool b_tree_delete(b_tree *t, int key);
+b_tree* b_tree_new(size_t order);
+void b_tree_free(b_tree* t);
+bool b_tree_add(b_tree* t, int key, int value);
+bool b_tree_find(const b_tree* t, int key, int* result);
+bool b_tree_delete(b_tree* t, int key);

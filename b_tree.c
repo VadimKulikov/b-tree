@@ -7,29 +7,29 @@
 
 typedef struct split_result {
     b_tree_record promoted;
-    b_tree_node *right_child;
+    b_tree_node* right_child;
 } split_result;
 
 typedef struct trace_result {
-    stack_t *path;
-    b_tree_node *node;
+    stack_t* path;
+    b_tree_node* node;
     size_t pos;
     bool contains_key;
 } trace_result;
 
-static b_tree_node *new_node(b_tree *t) {
-    b_tree_node *node = malloc(sizeof(b_tree_node));
+static b_tree_node* new_node(b_tree* t) {
+    b_tree_node* node = malloc(sizeof(b_tree_node));
     if (node == nullptr) {
         return nullptr;
     }
 
     // we reserve extra space to gracefully handle case when node overflows and needs to be split
-    b_tree_record *records = malloc(sizeof(b_tree_record) * (t->max_node_records + 1));
+    b_tree_record* records = malloc(sizeof(b_tree_record) * (t->max_node_records + 1));
     if (records == nullptr) {
         free(node);
         return nullptr;
     }
-    b_tree_node **children = malloc(sizeof(b_tree_node *) * (t->max_node_children + 1));
+    b_tree_node** children = malloc(sizeof(b_tree_node*) * (t->max_node_children + 1));
     if (children == nullptr) {
         free(node);
         free(records);
@@ -42,12 +42,12 @@ static b_tree_node *new_node(b_tree *t) {
     return node;
 }
 
-b_tree *new_b_tree(size_t order) {
+b_tree* b_tree_new(size_t order) {
     // for learning we support b trees of order up to 1024
     if (order == 0 || order > 1024) {
         return nullptr;
     }
-    b_tree *tree = malloc(sizeof(b_tree));
+    b_tree* tree = malloc(sizeof(b_tree));
     if (tree == nullptr) {
         return nullptr;
     }
@@ -56,7 +56,7 @@ b_tree *new_b_tree(size_t order) {
     tree->max_node_records = 2 * order;
     tree->max_node_children = (2 * order) + 1;
 
-    b_tree_node *root = new_node(tree);
+    b_tree_node* root = new_node(tree);
     if (root == nullptr) {
         free(tree);
         return nullptr;
@@ -67,7 +67,7 @@ b_tree *new_b_tree(size_t order) {
     return tree;
 }
 
-static void free_node(b_tree_node *n) {
+static void free_node(b_tree_node* n) {
     if (n == nullptr) {
         return;
     }
@@ -79,7 +79,7 @@ static void free_node(b_tree_node *n) {
     free(n);
 }
 
-void free_b_tree(b_tree *t) {
+void b_tree_free(b_tree* t) {
     if (t == nullptr) {
         return;
     }
@@ -87,16 +87,16 @@ void free_b_tree(b_tree *t) {
     free(t);
 }
 
-static bool is_internal(const b_tree_node *node) {
+static bool is_internal(const b_tree_node* node) {
     return node->size_children != 0;
 }
 
-static size_t find_pos(const b_tree_node *node, int key) {
+static size_t find_pos(const b_tree_node* node, int key) {
     int left = 0;
     int right = node->size_records - 1;
     while (left <= right) {
         int mid = (right + left) / 2;
-        int node_key = node ->records[mid].key;
+        int node_key = node->records[mid].key;
         if (node_key == key) {
             return mid;
         } else if (node_key > key) {
@@ -109,32 +109,29 @@ static size_t find_pos(const b_tree_node *node, int key) {
     return left;
 }
 
-static void insert_record_leaf(b_tree_node *node, int key, int value, size_t pos) {
+static void insert_record_leaf(b_tree_node* node, int key, int value, size_t pos) {
     // upsert in leaf
-    b_tree_record *records = node->records;
+    b_tree_record* records = node->records;
     if (pos < node->size_records && records[pos].key == key) {
         records[pos].value = value;
         return;
     }
 
     // insert new record into node
-    b_tree_record r = (b_tree_record){
-        .key = key,
-        .value = value
-    };
+    b_tree_record r = (b_tree_record){.key = key, .value = value};
     record_insert_at(node, r, pos);
 }
 
-static void insert_record_internal(b_tree_node *node, b_tree_record record,
-                                   b_tree_node *right_child) {
+static void insert_record_internal(b_tree_node* node, b_tree_record record,
+                                   b_tree_node* right_child) {
     size_t pos = find_pos(node, record.key);
     record_insert_at(node, record, pos);
     child_insert_at(node, right_child, pos + 1);
 }
 
 // return promoted record and right child
-static split_result split_node(b_tree *t, b_tree_node *node) {
-    b_tree_node *new = new_node(t);
+static split_result split_node(b_tree* t, b_tree_node* node) {
+    b_tree_node* new = new_node(t);
     if (new == nullptr) {
         return (split_result){};
     }
@@ -161,12 +158,12 @@ static split_result split_node(b_tree *t, b_tree_node *node) {
     return (split_result){.promoted = promoted, .right_child = new};
 }
 
-static trace_result find_node(b_tree *t, int key) {
-    stack_t *path = stack_new(20);
+static trace_result find_node(b_tree* t, int key) {
+    stack_t* path = stack_new(20);
     if (path == nullptr) {
         return (trace_result){.path = nullptr, .node = nullptr, .pos = 0};
     }
-    b_tree_node *current_node = t->root;
+    b_tree_node* current_node = t->root;
     size_t pos = 0;
     while (is_internal(current_node)) {
         //  linear search for correct child index
@@ -196,7 +193,7 @@ static trace_result find_node(b_tree *t, int key) {
         .path = path, .node = current_node, .pos = pos, .contains_key = contains_key};
 }
 
-bool b_tree_add(b_tree *t, int key, int value) {
+bool b_tree_add(b_tree* t, int key, int value) {
     // validate
     if (t == nullptr || t->root == nullptr) {
         return false;
@@ -205,7 +202,7 @@ bool b_tree_add(b_tree *t, int key, int value) {
     if (tr.node == nullptr) {
         return false;
     }
-    b_tree_node *current_node = tr.node;
+    b_tree_node* current_node = tr.node;
 
     // upsert case
     if (tr.contains_key) {
@@ -224,14 +221,14 @@ bool b_tree_add(b_tree *t, int key, int value) {
             stack_free(tr.path);
             return false;
         }
-        b_tree_node *parent = (b_tree_node *)stack_pop(tr.path);
+        b_tree_node* parent = (b_tree_node*)stack_pop(tr.path);
         if (parent != nullptr) {
             // if not at root insert record and move on
             current_node = parent;
             insert_record_internal(current_node, r.promoted, r.right_child);
         } else {
             // we are at root, need to create new root
-            b_tree_node *new_root = new_node(t);
+            b_tree_node* new_root = new_node(t);
             if (new_root == nullptr) {
                 stack_free(tr.path);
                 return false;
@@ -249,11 +246,11 @@ bool b_tree_add(b_tree *t, int key, int value) {
     return true;
 }
 
-bool b_tree_find(const b_tree *t, int key, int *result) {
+bool b_tree_find(const b_tree* t, int key, int* result) {
     if (t == nullptr) {
         return false;
     }
-    const b_tree_node *current_node = t->root;
+    const b_tree_node* current_node = t->root;
 
     while (current_node != nullptr) {
         size_t pos = find_pos(current_node, key);
@@ -272,21 +269,21 @@ bool b_tree_find(const b_tree *t, int key, int *result) {
     return false;
 }
 
-static void borrow_from_left(b_tree_node *left, b_tree_node *parent, size_t separator_idx,
-                             b_tree_node *current) {
+static void borrow_from_left(b_tree_node* left, b_tree_node* parent, size_t separator_idx,
+                             b_tree_node* current) {
     // move separator into current node
     record_insert_at(current, parent->records[separator_idx], 0);
 
     // move left sibling last record to parent
     parent->records[separator_idx] = record_remove_at(left, left->size_records - 1);
     if (is_internal(current)) {
-        b_tree_node  *moved_child = child_remove_at(left, left->size_children - 1);
+        b_tree_node* moved_child = child_remove_at(left, left->size_children - 1);
         child_insert_at(current, moved_child, 0);
     }
 }
 
-static void borrow_from_right(b_tree_node *right, b_tree_node *parent, size_t separator_idx,
-                              b_tree_node *current) {
+static void borrow_from_right(b_tree_node* right, b_tree_node* parent, size_t separator_idx,
+                              b_tree_node* current) {
     // move separator to the end of current node records
     record_insert_at(current, parent->records[separator_idx], current->size_records);
 
@@ -295,13 +292,13 @@ static void borrow_from_right(b_tree_node *right, b_tree_node *parent, size_t se
 
     if (is_internal(current)) {
         // move right first children to the last spot
-        b_tree_node *moved_child = child_remove_at(right, 0);
+        b_tree_node* moved_child = child_remove_at(right, 0);
         child_insert_at(current, moved_child, current->size_children);
     }
 }
 
-static void merge_nodes(b_tree_node *left, b_tree_node *parent, size_t sep_idx,
-                        b_tree_node *right) {
+static void merge_nodes(b_tree_node* left, b_tree_node* parent, size_t sep_idx,
+                        b_tree_node* right) {
     // move separator from parent to the end of left
     b_tree_record separator = record_remove_at(parent, sep_idx);
     record_insert_at(left, separator, left->size_records);
@@ -323,7 +320,7 @@ static void merge_nodes(b_tree_node *left, b_tree_node *parent, size_t sep_idx,
     child_remove_at(parent, sep_idx + 1);
 }
 
-bool b_tree_delete(b_tree *t, int key) {
+bool b_tree_delete(b_tree* t, int key) {
     if (t == nullptr) {
         return false;
     }
@@ -345,7 +342,7 @@ bool b_tree_delete(b_tree *t, int key) {
             stack_free(tr.path);
             return false;
         }
-        b_tree_node *predecessor_node = tr.node->children[tr.pos];
+        b_tree_node* predecessor_node = tr.node->children[tr.pos];
         while (is_internal(predecessor_node)) {
             if (!stack_push(tr.path, predecessor_node)) {
                 // we have failed to trace path
@@ -369,12 +366,12 @@ bool b_tree_delete(b_tree *t, int key) {
 
     // remove record from leaf
     record_remove_at(tr.node, tr.pos);
-    t->size -=1;
+    t->size -= 1;
 
     // fix underflow
-    b_tree_node *current_node = tr.node;
+    b_tree_node* current_node = tr.node;
     while (current_node != t->root && current_node->size_records < t->order) {
-        b_tree_node *parent = stack_pop(tr.path);
+        b_tree_node* parent = stack_pop(tr.path);
         // find which index current node occupies
         size_t idx = 0;
         for (; idx < parent->size_children; idx++) {
@@ -382,8 +379,8 @@ bool b_tree_delete(b_tree *t, int key) {
                 break;
             }
         }
-        b_tree_node *left_sibling = nullptr;
-        b_tree_node *right_sibling = nullptr;
+        b_tree_node* left_sibling = nullptr;
+        b_tree_node* right_sibling = nullptr;
         if (idx > 0) {
             left_sibling = parent->children[idx - 1];
         }
@@ -399,8 +396,8 @@ bool b_tree_delete(b_tree *t, int key) {
             borrow_from_right(right_sibling, parent, idx, current_node);
             break;
         } else {
-            b_tree_node *left = nullptr;
-            b_tree_node *right = nullptr;
+            b_tree_node* left = nullptr;
+            b_tree_node* right = nullptr;
             size_t sep_idx = 0;
             // merge
             if (left_sibling != nullptr) {

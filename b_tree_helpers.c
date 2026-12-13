@@ -7,7 +7,7 @@
  * Function assumes that the array does not need memory reallocation and new record will fit in
  * existing memory block
  */
-void record_insert_at(b_tree_node *node, b_tree_record rec, size_t idx) {
+void record_insert_at(b_tree_node* node, b_tree_record rec, size_t idx) {
     assert(node != nullptr && idx <= node->size_records);
 
     if (idx != node->size_records) {
@@ -19,11 +19,10 @@ void record_insert_at(b_tree_node *node, b_tree_record rec, size_t idx) {
     node->size_records += 1;
 }
 
-
 /*
  * Nothing is resized
  */
-b_tree_record record_remove_at(b_tree_node *node, size_t idx) {
+b_tree_record record_remove_at(b_tree_node* node, size_t idx) {
     assert(node != nullptr && idx < node->size_records);
 
     b_tree_record rec = node->records[idx];
@@ -35,25 +34,25 @@ b_tree_record record_remove_at(b_tree_node *node, size_t idx) {
     return rec;
 }
 
-void child_insert_at(b_tree_node *node, b_tree_node* child, size_t idx) {
+void child_insert_at(b_tree_node* node, b_tree_node* child, size_t idx) {
     assert(node != nullptr && idx <= node->size_children);
 
     if (idx != node->size_children) {
         // if not append shift children after given index and insert new child
         memmove(&node->children[idx + 1], &node->children[idx],
-                sizeof(b_tree_node *) * (node->size_children - idx));
+                sizeof(b_tree_node*) * (node->size_children - idx));
     }
     node->children[idx] = child;
     node->size_children += 1;
 }
 
-b_tree_node *child_remove_at(b_tree_node *node, size_t idx) {
+b_tree_node* child_remove_at(b_tree_node* node, size_t idx) {
     assert(node != nullptr && idx < node->size_children);
 
-    b_tree_node *child = node->children[idx];
+    b_tree_node* child = node->children[idx];
     if (idx < node->size_children - 1) {
         memmove(&node->children[idx], &node->children[idx + 1],
-                sizeof(b_tree_node *) * (node->size_children - idx - 1));
+                sizeof(b_tree_node*) * (node->size_children - idx - 1));
     }
     node->children[node->size_children - 1] = nullptr;
     node->size_children -= 1;

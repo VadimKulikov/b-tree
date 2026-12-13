@@ -8,17 +8,17 @@
 static void test_api_edge_cases(void) {
     int val = 12345;
 
-    assert(new_b_tree(0) == nullptr);
-    assert(new_b_tree(1025) == nullptr);
+    assert(b_tree_new(0) == nullptr);
+    assert(b_tree_new(1025) == nullptr);
 
-    free_b_tree(nullptr);
+    b_tree_free(nullptr);
     assert(!b_tree_add(nullptr, 1, 10));
     assert(!b_tree_find(nullptr, 1, &val));
     assert(val == 12345);
     assert(!b_tree_find(nullptr, 1, nullptr));
     assert(!b_tree_delete(nullptr, 1));
 
-    b_tree *t = new_b_tree(2);
+    b_tree* t = b_tree_new(2);
     assert(t != nullptr);
 
     // Empty tree lookups
@@ -43,12 +43,12 @@ static void test_api_edge_cases(void) {
     assert(val == 99999);
     assert(!b_tree_find(t, 1, nullptr));
 
-    free_b_tree(t);
+    b_tree_free(t);
     printf("PASS: test_api_edge_cases()\n");
 }
 
 static void test_ascending(size_t order, int n) {
-    b_tree *t = new_b_tree(order);
+    b_tree* t = b_tree_new(order);
     assert(t != nullptr);
 
     int val = 0;
@@ -66,12 +66,12 @@ static void test_ascending(size_t order, int n) {
     assert(!b_tree_find(t, 0, &val));
     assert(!b_tree_find(t, n + 1, &val));
 
-    free_b_tree(t);
+    b_tree_free(t);
     printf("PASS: test_ascending(order=%zu, n=%d)\n", order, n);
 }
 
 static void test_descending(size_t order, int n) {
-    b_tree *t = new_b_tree(order);
+    b_tree* t = b_tree_new(order);
     assert(t != nullptr);
 
     int val = 0;
@@ -87,12 +87,12 @@ static void test_descending(size_t order, int n) {
     assert(!b_tree_find(t, 0, &val));
     assert(!b_tree_find(t, n + 1, &val));
 
-    free_b_tree(t);
+    b_tree_free(t);
     printf("PASS: test_descending(order=%zu, n=%d)\n", order, n);
 }
 
 static void test_scrambled(size_t order, int n) {
-    b_tree *t = new_b_tree(order);
+    b_tree* t = b_tree_new(order);
     assert(t != nullptr);
 
     // 37 is coprime with 100 and 1000, so this visits every key in [0, n) once
@@ -111,12 +111,12 @@ static void test_scrambled(size_t order, int n) {
     assert(!b_tree_find(t, -1, &val));
     assert(!b_tree_find(t, n, &val));
 
-    free_b_tree(t);
+    b_tree_free(t);
     printf("PASS: test_scrambled(order=%zu, n=%d)\n", order, n);
 }
 
 static void test_upserts(size_t order, int n) {
-    b_tree *t = new_b_tree(order);
+    b_tree* t = b_tree_new(order);
     assert(t != nullptr);
 
     int val = 0;
@@ -139,12 +139,12 @@ static void test_upserts(size_t order, int n) {
         assert(val == i * -5);
     }
 
-    free_b_tree(t);
+    b_tree_free(t);
     printf("PASS: test_upserts(order=%zu, n=%d)\n", order, n);
 }
 
 static void test_delete_ascending(size_t order, int n) {
-    b_tree *t = new_b_tree(order);
+    b_tree* t = b_tree_new(order);
     assert(t != nullptr);
 
     for (int i = 1; i <= n; i++) {
@@ -162,12 +162,12 @@ static void test_delete_ascending(size_t order, int n) {
         }
     }
 
-    free_b_tree(t);
+    b_tree_free(t);
     printf("PASS: test_delete_ascending(order=%zu, n=%d)\n", order, n);
 }
 
 static void test_delete_descending(size_t order, int n) {
-    b_tree *t = new_b_tree(order);
+    b_tree* t = b_tree_new(order);
     assert(t != nullptr);
 
     for (int i = 1; i <= n; i++) {
@@ -185,15 +185,15 @@ static void test_delete_descending(size_t order, int n) {
         }
     }
 
-    free_b_tree(t);
+    b_tree_free(t);
     printf("PASS: test_delete_descending(order=%zu, n=%d)\n", order, n);
 }
 
 static void test_delete_scrambled(size_t order, int n) {
-    b_tree *t = new_b_tree(order);
+    b_tree* t = b_tree_new(order);
     assert(t != nullptr);
 
-    bool *present = calloc((size_t)n, sizeof(bool));
+    bool* present = calloc((size_t)n, sizeof(bool));
     assert(present != nullptr);
 
     // 37 and 53 are both coprime with 100 and 1000
@@ -227,12 +227,12 @@ static void test_delete_scrambled(size_t order, int n) {
     }
 
     free(present);
-    free_b_tree(t);
+    b_tree_free(t);
     printf("PASS: test_delete_scrambled(order=%zu, n=%d)\n", order, n);
 }
 
 static void test_delete_edge_cases(size_t order) {
-    b_tree *t = new_b_tree(order);
+    b_tree* t = b_tree_new(order);
     assert(t != nullptr);
 
     // Deleting from an empty tree
@@ -272,7 +272,7 @@ static void test_delete_edge_cases(size_t order) {
         assert(val == i * -3);
     }
 
-    free_b_tree(t);
+    b_tree_free(t);
     printf("PASS: test_delete_edge_cases(order=%zu)\n", order);
 }
 
@@ -281,7 +281,7 @@ static void test_mixed_operations(size_t order) {
     bool expected_present[KEY_RANGE] = {false};
     int expected_values[KEY_RANGE] = {0};
 
-    b_tree *t = new_b_tree(order);
+    b_tree* t = b_tree_new(order);
     assert(t != nullptr);
 
     // Deterministic sequence of adds, upserts, and deletes compared against reference arrays
@@ -318,7 +318,7 @@ static void test_mixed_operations(size_t order) {
         }
     }
 
-    free_b_tree(t);
+    b_tree_free(t);
     printf("PASS: test_mixed_operations(order=%zu)\n", order);
 }
 

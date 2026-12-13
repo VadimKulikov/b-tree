@@ -1,9 +1,9 @@
 #define _POSIX_C_SOURCE 200809L
+#include "benchmark.h"
 #include "b_tree.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
-#include "benchmark.h"
 
 // so our reads are not optimized out
 static volatile unsigned long long sink;
@@ -19,18 +19,17 @@ static struct timespec monotonic_now(void) {
 }
 
 static double elapsed_ms(struct timespec start, struct timespec finish) {
-    return (finish.tv_sec - start.tv_sec) * 1000.0
-                      + (finish.tv_nsec - start.tv_nsec) / 1e6;
+    return (finish.tv_sec - start.tv_sec) * 1000.0 + (finish.tv_nsec - start.tv_nsec) / 1e6;
 }
 
 void run_benchmark() {
     srand(42);
-    int *keys = malloc(sizeof(int) * TREE_SIZE);
+    int* keys = malloc(sizeof(int) * TREE_SIZE);
     for (int i = 0; i < TREE_SIZE; i++) {
         keys[i] = rand();
     }
     struct timespec start = monotonic_now();
-    b_tree *t = new_b_tree(1024);
+    b_tree* t = b_tree_new(1024);
     for (int i = 0; i < TREE_SIZE; i++) {
         b_tree_add(t, keys[i], rand());
     }
@@ -57,5 +56,5 @@ void run_benchmark() {
     printf("Benchmark finished in %f.2 ms\n", elapsed_ms(start, finish));
 
     free(keys);
-    free_b_tree(t);
+    b_tree_free(t);
 }
