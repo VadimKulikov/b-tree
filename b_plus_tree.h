@@ -1,0 +1,47 @@
+#pragma once
+#include <stddef.h>
+
+typedef enum NodeType { INTERNAL_NODE, LEAF_NODE } node_type;
+
+typedef struct BPlusTreeNode b_plus_tree_node;
+
+typedef struct BPlusTreeRecord {
+    int key;
+    int value;
+} b_plus_tree_record;
+
+typedef struct BPlusTreeLeafNode b_plus_tree_leaf_node;
+
+struct BPlusTreeLeafNode {
+    size_t size_records;
+    b_plus_tree_record* records;
+    b_plus_tree_leaf_node* next;
+};
+
+typedef struct BPlusTreeInternalNode {
+    size_t size_keys;
+    int* keys;
+    size_t size_children;
+    b_plus_tree_node** children;
+} b_plus_tree_internal_node;
+
+struct BPlusTreeNode {
+    node_type type;
+    union {
+        b_plus_tree_leaf_node leaf;
+        b_plus_tree_internal_node internal;
+    } node;
+};
+
+typedef struct BPlusTree {
+    size_t order;
+    size_t max_keys;
+    size_t max_node_records;
+    size_t max_node_children;
+    size_t size;
+    b_plus_tree_node* root;
+} b_plus_tree;
+
+
+b_plus_tree* b_plus_tree_new(size_t order);
+void b_plus_tree_free(b_plus_tree* t);

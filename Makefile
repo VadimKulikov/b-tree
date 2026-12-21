@@ -1,5 +1,5 @@
 CC = gcc
-CFLAGS = -O2 -std=c2x -Wall -Werror -Wextra -Wpedantic -g
+CFLAGS = -O2 -std=c2x -Wall -Werror -Wextra -Wpedantic -fsanitize=address,undefined -g
 
 SOURCES := $(wildcard *.c)
 HEADERS := $(wildcard *.h)
