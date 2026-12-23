@@ -91,3 +91,70 @@ void b_plus_tree_free(b_plus_tree* t) {
 
     free(t);
 }
+
+/*
+ * Finds where record with a certain key is at or at which position is should be inserted
+ */
+static size_t leaf_search_pos(const b_plus_tree_leaf_node* node, int key) {
+    size_t left = 0;
+    size_t right = node->size_records;
+    while (left < right) {
+        // overflow fix
+        size_t mid =  left + (right - left) / 2;
+        int node_key = node->records[mid].key;
+        if (node_key >= key) {
+            right = mid;
+        } else {
+            left = mid + 1;
+        }
+    }
+    return left;
+}
+
+/*
+ * Returns position of a of a children whose keys range contain given key
+ */
+static size_t internal_search_pos(const b_plus_tree_internal_node* node, int key) {
+    size_t left = 0;
+    size_t right = node->size_keys;
+    while (left < right) {
+        // overflow fix
+        size_t mid = left + (right - left) / 2;
+        int node_key = node->keys[mid];
+        if (node_key <= key) {
+            left = mid + 1;
+        } else {
+            right = mid;
+        }
+    }
+    return left;
+}
+
+bool b_plus_tree_find(const b_plus_tree* t, int key, int* result) {
+    if (t == nullptr || t->root == nullptr) {
+        return false;
+    }
+    b_plus_tree_node* current_node = t->root;
+
+    while (current_node->type != LEAF_NODE) {
+        size_t child_pos = internal_search_pos(&current_node->node.internal, key);
+        current_node = current_node->node.internal.children[child_pos];
+    }
+
+    b_plus_tree_leaf_node* leaf = &current_node->node.leaf;
+
+    size_t rec_pos = leaf_search_pos(leaf, key);
+    if (rec_pos >= leaf->size_records) {
+        return false;
+    }
+    b_plus_tree_record rec = leaf->records[rec_pos];
+    if (rec.key != key) {
+        return false;
+    }
+
+    if (result != nullptr) {
+        *result = rec.value;
+    }
+
+    return true;
+}
