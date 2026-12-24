@@ -1,4 +1,5 @@
 #include "test.h"
+#include "b_plus_tree.h"
 #include "b_tree.h"
 #include <assert.h>
 #include <limits.h>
@@ -342,4 +343,33 @@ void run_tests() {
     test_delete_scrambled(2, 1000);
 
     printf("All B-tree tests passed!\n");
+}
+
+static void b_plus_tree_test_simple_inserts() {
+    b_plus_tree* tree = b_plus_tree_new(2);
+    int keys[3] = {5, 2, 10};
+    for (int i = 0; i < 3; i++) {
+        assert(b_plus_tree_insert(tree, keys[i], keys[i]));
+    }
+    // verify that all of the are keys present
+    for (int i = 0; i < 3; i++) {
+        int result;
+        assert(b_plus_tree_find(tree, keys[i], &result));
+        assert(result == keys[i]);
+    }
+
+    // perform an upsert and verify value has changed
+    int upsert_key = keys[0];
+    int upsert_value = 128;
+    assert(b_plus_tree_insert(tree, upsert_key, upsert_value));
+
+    int result;
+    assert(b_plus_tree_find(tree, upsert_key, &result));
+    assert(result == upsert_value);
+
+    b_plus_tree_free(tree);
+}
+
+void run_b_plus_tree_tests() {
+    b_plus_tree_test_simple_inserts();
 }

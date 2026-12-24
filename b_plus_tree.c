@@ -1,5 +1,7 @@
 #include "b_plus_tree.h"
+#include <assert.h>
 #include <stdlib.h>
+#include <string.h>
 
 static b_plus_tree_node* new_node(node_type type, b_plus_tree* t) {
     b_plus_tree_node* n = malloc(sizeof(b_plus_tree_node));
@@ -100,7 +102,7 @@ static size_t leaf_search_pos(const b_plus_tree_leaf_node* node, int key) {
     size_t right = node->size_records;
     while (left < right) {
         // overflow fix
-        size_t mid =  left + (right - left) / 2;
+        size_t mid = left + (right - left) / 2;
         int node_key = node->records[mid].key;
         if (node_key >= key) {
             right = mid;
@@ -112,7 +114,7 @@ static size_t leaf_search_pos(const b_plus_tree_leaf_node* node, int key) {
 }
 
 /*
- * Returns position of a of a children whose keys range contain given key
+ * Returns position of a children whose keys range contain given key
  */
 static size_t internal_search_pos(const b_plus_tree_internal_node* node, int key) {
     size_t left = 0;
@@ -157,4 +159,54 @@ bool b_plus_tree_find(const b_plus_tree* t, int key, int* result) {
     }
 
     return true;
+}
+
+static void leaf_insert_at(b_plus_tree_leaf_node* node, size_t pos, int key, int value) {
+    assert(node != nullptr && pos <= node->size_records);
+    b_plus_tree_record rec = {.key = key, .value = value};
+    if (pos >= node->size_records) {
+        // simple append
+        node->records[pos] = rec;
+        node->size_records += 1;
+        return;
+    }
+
+    // otherwise shift records after pos to the right and insert new record
+    memmove(&(node->records[pos + 1]), &(node->records[pos]),
+            (sizeof(*(node->records)) * (node->size_records - pos)));
+    node->records[pos] = rec;
+    node->size_records += 1;
+}
+
+bool b_plus_tree_insert(b_plus_tree* t, int key, int value) {
+    if (t == nullptr || t->root == nullptr) {
+        return false;
+    }
+    // using stack allocated array instead of heap allocated stack like in b-tree
+    // so we can reduce number of malloc calls and have less ways to fail an insert
+    [[maybe_unused]]
+    b_plus_tree_node* path[64];
+    size_t current_depth = 0;
+    b_plus_tree_node* current_node = t->root;
+
+    while (current_node->type != LEAF_NODE) {
+        size_t child_pos = internal_search_pos(&current_node->node.internal, key);
+        path[current_depth] = current_node;
+        assert(current_depth < 64);
+        current_node = current_node->node.internal.children[child_pos];
+        current_depth += 1;
+    }
+
+    b_plus_tree_leaf_node* leaf = &current_node->node.leaf;
+    size_t record_pos = leaf_search_pos(leaf, key);
+    if (record_pos < leaf->size_records && leaf->records[record_pos].key == key) {
+        leaf->records[record_pos].value = value;
+        return true;
+    }
+
+    leaf_insert_at(leaf, record_pos, key, value);
+    t->size += 1;
+    return true;
+
+    // handle overflow later
 }

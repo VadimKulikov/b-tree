@@ -46,3 +46,4 @@ typedef struct BPlusTree {
 b_plus_tree* b_plus_tree_new(size_t order);
 void b_plus_tree_free(b_plus_tree* t);
 bool b_plus_tree_find(const b_plus_tree* t, int key, int* result);
+bool b_plus_tree_insert(b_plus_tree* t, int key, int value);
