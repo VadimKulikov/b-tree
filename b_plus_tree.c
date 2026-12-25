@@ -3,7 +3,18 @@
 #include <stdlib.h>
 #include <string.h>
 
-static b_plus_tree_node* new_node(node_type type, b_plus_tree* t) {
+/*
+ * Node split creates a key, that is promoted
+ * and new node which is created during the split.
+ * Old node pointer stays the same an does not need to cahnge.
+ */
+typedef struct split_result {
+    // in b+-tree only keys can be promoted up from nodes
+    int promoted_key;
+    b_plus_tree_node* new_right_sibling;
+} split_result;
+
+static b_plus_tree_node* new_node(node_type type, const b_plus_tree* t) {
     b_plus_tree_node* n = malloc(sizeof(b_plus_tree_node));
     if (n == nullptr) {
         return nullptr;
@@ -178,6 +189,29 @@ static void leaf_insert_at(b_plus_tree_leaf_node* node, size_t pos, int key, int
     node->size_records += 1;
 }
 
+static split_result leaf_split(b_plus_tree_leaf_node* leaf, const b_plus_tree* t) {
+    assert(leaf->size_records == t->max_node_records + 1); // node must be overflown
+    b_plus_tree_node* new_right_sibling = new_node(LEAF_NODE, t);
+    if (new_right_sibling == nullptr) {
+        return (split_result){.new_right_sibling = nullptr};
+    }
+
+    // copy records from existing node to the new starting from order
+    // because order always points to the middle of full node
+    b_plus_tree_leaf_node* new_right_leaf = &new_right_sibling->node.leaf;
+    size_t records_to_copy = t->order + 1;
+    memcpy(new_right_leaf->records, &(leaf->records[t->order]),
+           sizeof(*(leaf->records)) * records_to_copy);
+    new_right_leaf->size_records = records_to_copy;
+    leaf->size_records = t->order;
+
+    // update pointers
+    new_right_leaf->next = leaf->next;
+    leaf->next = new_right_leaf;
+    return (split_result){.promoted_key = new_right_leaf->records[0].key,
+                          .new_right_sibling = new_right_sibling};
+}
+
 bool b_plus_tree_insert(b_plus_tree* t, int key, int value) {
     if (t == nullptr || t->root == nullptr) {
         return false;
@@ -191,8 +225,8 @@ bool b_plus_tree_insert(b_plus_tree* t, int key, int value) {
 
     while (current_node->type != LEAF_NODE) {
         size_t child_pos = internal_search_pos(&current_node->node.internal, key);
-        path[current_depth] = current_node;
         assert(current_depth < 64);
+        path[current_depth] = current_node;
         current_node = current_node->node.internal.children[child_pos];
         current_depth += 1;
     }
@@ -205,8 +239,28 @@ bool b_plus_tree_insert(b_plus_tree* t, int key, int value) {
     }
 
     leaf_insert_at(leaf, record_pos, key, value);
+    if (leaf->size_records > t->max_node_records) {
+        split_result sr = leaf_split(leaf, t);
+        if (sr.new_right_sibling == nullptr) {
+            return false;
+        }
+        if (current_depth == 0) {
+            b_plus_tree_node* new_root = new_node(INTERNAL_NODE, t);
+            if (new_root == nullptr) {
+                free_node(sr.new_right_sibling); // the tree is actually broken at this point and we
+                                                 // lost half of splitted node keys
+                return false;
+            }
+            b_plus_tree_internal_node* root_as_internal = &new_root->node.internal;
+            root_as_internal->keys[0] = sr.promoted_key;
+            root_as_internal->size_keys += 1;
+            root_as_internal->children[0] = current_node;
+            root_as_internal->children[1] = sr.new_right_sibling;
+            root_as_internal->size_children += 2;
+            t->root = new_root;
+        }
+    }
+
     t->size += 1;
     return true;
-
-    // handle overflow later
 }

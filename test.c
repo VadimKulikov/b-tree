@@ -351,7 +351,7 @@ static void b_plus_tree_test_simple_inserts() {
     for (int i = 0; i < 3; i++) {
         assert(b_plus_tree_insert(tree, keys[i], keys[i]));
     }
-    // verify that all of the are keys present
+    // verify that all of the keys are present
     for (int i = 0; i < 3; i++) {
         int result;
         assert(b_plus_tree_find(tree, keys[i], &result));
@@ -370,6 +370,24 @@ static void b_plus_tree_test_simple_inserts() {
     b_plus_tree_free(tree);
 }
 
+static void b_plus_tree_test_node_split() {
+    b_plus_tree* tree = b_plus_tree_new(2);
+    int given_tree_size = 5;
+    int keys[5] = {5, 2, 10, 1, 7};
+    for (int i = 0; i < given_tree_size; i++) {
+        assert(b_plus_tree_insert(tree, keys[i], keys[i]));
+    }
+    // verify that all of the keys are present
+    for (int i = 0; i < given_tree_size; i++) {
+        int result;
+        assert(b_plus_tree_find(tree, keys[i], &result));
+        assert(result == keys[i]);
+    }
+
+    b_plus_tree_free(tree);
+}
+
 void run_b_plus_tree_tests() {
     b_plus_tree_test_simple_inserts();
+    b_plus_tree_test_node_split();
 }
