@@ -175,7 +175,7 @@ bool b_plus_tree_find(const b_plus_tree* t, int key, int* result) {
 static void leaf_insert_at(b_plus_tree_leaf_node* node, size_t pos, int key, int value) {
     assert(node != nullptr && pos <= node->size_records);
     b_plus_tree_record rec = {.key = key, .value = value};
-    if (pos >= node->size_records) {
+    if (pos == node->size_records) {
         // simple append
         node->records[pos] = rec;
         node->size_records += 1;
@@ -212,13 +212,79 @@ static split_result leaf_split(b_plus_tree_leaf_node* leaf, const b_plus_tree* t
                           .new_right_sibling = new_right_sibling};
 }
 
+static split_result internal_split(b_plus_tree_internal_node* node, const b_plus_tree* t) {
+    assert(node->size_keys == t->max_keys + 1);
+    assert(node->size_children == t->max_node_children + 1);
+    b_plus_tree_node* new_right_sibling = new_node(INTERNAL_NODE, t);
+    if (new_right_sibling == nullptr) {
+        return (split_result){.new_right_sibling = nullptr};
+    }
+
+    int promoted_key = node->keys[t->order];
+    b_plus_tree_internal_node* internal_sibling = &new_right_sibling->node.internal;
+
+    size_t keys_to_copy = t->order;
+    memcpy(internal_sibling->keys, &(node->keys[t->order + 1]),
+           sizeof(*(node->keys)) * keys_to_copy);
+    internal_sibling->size_keys = keys_to_copy;
+
+    size_t children_to_copy = keys_to_copy + 1;
+    memcpy(internal_sibling->children, &(node->children[t->order + 1]),
+           sizeof(*(node->children)) * children_to_copy);
+    internal_sibling->size_children = children_to_copy;
+    node->size_keys = t->order;
+    node->size_children = node->size_keys + 1;
+
+    return (split_result){.new_right_sibling = new_right_sibling, .promoted_key = promoted_key};
+}
+
+static void internal_insert_at(b_plus_tree_internal_node* node, size_t pos, int key,
+                               b_plus_tree_node* right_child) {
+    assert(node != nullptr && pos <= node->size_keys);
+    if (pos == node->size_keys) {
+        // simple append
+        node->keys[pos] = key;
+        node->size_keys += 1;
+        node->children[pos + 1] = right_child;
+        node->size_children += 1;
+        return;
+    }
+
+    // otherwise shift keys and children after pos to the right and insert new record
+    memmove(&(node->keys[pos + 1]), &(node->keys[pos]),
+            (sizeof(*(node->keys)) * (node->size_keys - pos)));
+    node->keys[pos] = key;
+    node->size_keys += 1;
+
+    size_t child_pos = pos + 1;
+    memmove(&(node->children[child_pos + 1]), &(node->children[child_pos]),
+            (sizeof(*(node->children)) * (node->size_children - child_pos)));
+    node->children[child_pos] = right_child;
+    node->size_children += 1;
+}
+
+static bool is_overflown(const b_plus_tree_node* node, const b_plus_tree* t) {
+    if (node->type == LEAF_NODE) {
+        return node->node.leaf.size_records > t->max_node_records;
+    }
+
+    return node->node.internal.size_keys > t->max_keys;
+}
+
+static split_result split(b_plus_tree_node* node, const b_plus_tree* t) {
+    if (node->type == LEAF_NODE){
+        return leaf_split(&node->node.leaf, t);
+    }
+
+    return internal_split(&node->node.internal, t);
+}
+
 bool b_plus_tree_insert(b_plus_tree* t, int key, int value) {
     if (t == nullptr || t->root == nullptr) {
         return false;
     }
     // using stack allocated array instead of heap allocated stack like in b-tree
     // so we can reduce number of malloc calls and have less ways to fail an insert
-    [[maybe_unused]]
     b_plus_tree_node* path[64];
     size_t current_depth = 0;
     b_plus_tree_node* current_node = t->root;
@@ -239,8 +305,10 @@ bool b_plus_tree_insert(b_plus_tree* t, int key, int value) {
     }
 
     leaf_insert_at(leaf, record_pos, key, value);
-    if (leaf->size_records > t->max_node_records) {
-        split_result sr = leaf_split(leaf, t);
+    b_plus_tree_node* left_child = current_node;
+
+    while (is_overflown(left_child, t)) {
+        split_result sr = split(left_child, t);
         if (sr.new_right_sibling == nullptr) {
             return false;
         }
@@ -254,10 +322,16 @@ bool b_plus_tree_insert(b_plus_tree* t, int key, int value) {
             b_plus_tree_internal_node* root_as_internal = &new_root->node.internal;
             root_as_internal->keys[0] = sr.promoted_key;
             root_as_internal->size_keys += 1;
-            root_as_internal->children[0] = current_node;
+            root_as_internal->children[0] = left_child;
             root_as_internal->children[1] = sr.new_right_sibling;
             root_as_internal->size_children += 2;
             t->root = new_root;
+        } else {
+            current_depth -= 1;
+            b_plus_tree_node* parent = path[current_depth];
+            left_child = parent;
+            size_t promoted_key_pos = internal_search_pos(&parent->node.internal, sr.promoted_key);
+            internal_insert_at(&parent->node.internal, promoted_key_pos, sr.promoted_key, sr.new_right_sibling);
         }
     }
 
