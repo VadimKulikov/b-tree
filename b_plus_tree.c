@@ -8,11 +8,16 @@
  * and new node which is created during the split.
  * Old node pointer stays the same an does not need to cahnge.
  */
-typedef struct split_result {
+typedef struct SplitResult {
     // in b+-tree only keys can be promoted up from nodes
     int promoted_key;
     b_plus_tree_node* new_right_sibling;
 } split_result;
+
+typedef struct PathNode {
+    b_plus_tree_node* node;
+    size_t child_pos;
+} path_node;
 
 static b_plus_tree_node* new_node(node_type type, const b_plus_tree* t) {
     b_plus_tree_node* n = malloc(sizeof(b_plus_tree_node));
@@ -290,14 +295,14 @@ bool b_plus_tree_insert(b_plus_tree* t, int key, int value) {
     }
     // using stack allocated array instead of heap allocated stack like in b-tree
     // so we can reduce number of malloc calls and have less ways to fail an insert
-    b_plus_tree_node* path[64];
+    path_node path[64];
     size_t current_depth = 0;
     b_plus_tree_node* current_node = t->root;
 
     while (current_node->type != LEAF_NODE) {
         size_t child_pos = internal_search_pos(&current_node->node.internal, key);
         assert(current_depth < 64);
-        path[current_depth] = current_node;
+        path[current_depth] = (path_node){.node = current_node, .child_pos = child_pos};
         current_node = current_node->node.internal.children[child_pos];
         current_depth += 1;
     }
@@ -315,7 +320,7 @@ bool b_plus_tree_insert(b_plus_tree* t, int key, int value) {
         // count number of internal nodes needed for a complete insert
         size_t i = current_depth;
         for (; i > 0; i--) {
-            if (is_full(path[i - 1], t)) {
+            if (is_full(path[i - 1].node, t)) {
                 internal_nodes_needed += 1;
             } else {
                 break;
@@ -383,10 +388,12 @@ bool b_plus_tree_insert(b_plus_tree* t, int key, int value) {
             t->root = new_root;
         } else {
             current_depth -= 1;
-            b_plus_tree_node* parent = path[current_depth];
+            path_node p = path[current_depth];
+            b_plus_tree_node* parent = p.node;
             left_child = parent;
-            size_t promoted_key_pos = internal_search_pos(&parent->node.internal, sr.promoted_key);
-            internal_insert_at(&parent->node.internal, promoted_key_pos, sr.promoted_key,
+            // on the way down we have recorded position of child we descended to, so we use that
+            // here when key propogates up
+            internal_insert_at(&parent->node.internal, p.child_pos, sr.promoted_key,
                                sr.new_right_sibling);
         }
     }
@@ -394,5 +401,51 @@ bool b_plus_tree_insert(b_plus_tree* t, int key, int value) {
     assert(prealloc_leaf == 0);
     assert(next_internal == internal_nodes_needed);
     t->size += 1;
+    return true;
+}
+
+static void leaf_remove_at(b_plus_tree_leaf_node* node, size_t pos) {
+    assert(node != nullptr && pos < node->size_records);
+    if (pos == node->size_records - 1) {
+        // delete from the end
+        node->size_records -= 1;
+        return;
+    }
+
+    // otherwise shift records after pos to the left
+    memmove(&node->records[pos], &node->records[pos + 1],
+            sizeof(*(node->records)) * (node->size_records - (pos + 1)));
+    node->size_records -= 1;
+}
+
+bool b_plus_tree_delete(b_plus_tree* t, int key) {
+    if (t == nullptr || t->root == nullptr) {
+        return false;
+    }
+
+    [[maybe_unused]]
+    path_node path[64];
+    size_t current_depth = 0;
+    b_plus_tree_node* current_node = t->root;
+
+    while (current_node->type != LEAF_NODE) {
+        size_t child_pos = internal_search_pos(&current_node->node.internal, key);
+        assert(current_depth < 64);
+        path[current_depth] = (path_node){.node = current_node, .child_pos = child_pos};
+        current_node = current_node->node.internal.children[child_pos];
+        current_depth += 1;
+    }
+
+    b_plus_tree_leaf_node* leaf = &current_node->node.leaf;
+    size_t record_pos = leaf_search_pos(leaf, key);
+
+    // record found
+    if (record_pos < leaf->size_records && leaf->records[record_pos].key == key) {
+        leaf_remove_at(leaf, record_pos);
+        t->size -= 1;
+    }
+
+    // handle underflow later
+
     return true;
 }

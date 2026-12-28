@@ -372,6 +372,7 @@ static void b_plus_tree_test_simple_inserts() {
 
 static void b_plus_tree_test_split() {
     b_plus_tree* tree = b_plus_tree_new(2);
+    assert(tree != nullptr);
     int given_tree_size = 10;
     int keys[10] = {
         5,
@@ -388,6 +389,7 @@ static void b_plus_tree_test_split() {
     for (int i = 0; i < given_tree_size; i++) {
         assert(b_plus_tree_insert(tree, keys[i], keys[i]));
     }
+    assert(tree->size == 10);
     // verify that all of the keys are present
     for (int i = 0; i < given_tree_size; i++) {
         int result;
@@ -398,7 +400,89 @@ static void b_plus_tree_test_split() {
     b_plus_tree_free(tree);
 }
 
+static void b_plus_tree_test_insert_multi_level(void) {
+    b_plus_tree* tree = b_plus_tree_new(2);
+    assert(tree != nullptr);
+
+    for (int i = 1; i <= 50; i++) {
+        assert(b_plus_tree_insert(tree, i, i * 10));
+    }
+    assert(tree->size == 50);
+
+    int val = 0;
+    for (int i = 1; i <= 50; i++) {
+        assert(b_plus_tree_find(tree, i, &val));
+        assert(val == i * 10);
+    }
+    assert(!b_plus_tree_find(tree, 0, &val));
+    assert(!b_plus_tree_find(tree, 51, &val));
+
+    // upsert after splits should update value without changing size
+    assert(b_plus_tree_insert(tree, 25, 999));
+    assert(tree->size == 50);
+    assert(b_plus_tree_find(tree, 25, &val));
+    assert(val == 999);
+
+    b_plus_tree_free(tree);
+    printf("PASS: b_plus_tree_test_insert_multi_level()\n");
+}
+
+static void b_plus_tree_test_simple_delete(void) {
+    assert(!b_plus_tree_delete(nullptr, 1));
+
+    b_plus_tree* tree = b_plus_tree_new(2);
+    assert(tree != nullptr);
+
+    // delete from empty tree
+    assert(b_plus_tree_delete(tree, 42));
+    assert(tree->size == 0);
+
+    // single-leaf deletes: middle, first, last, sole remaining
+    int keys[4] = {10, 20, 30, 40};
+    for (int i = 0; i < 4; i++) {
+        assert(b_plus_tree_insert(tree, keys[i], keys[i] * 2));
+    }
+    assert(b_plus_tree_delete(tree, 99)); // missing key
+    assert(tree->size == 4);
+
+    int delete_order[4] = {20, 10, 40, 30};
+    for (int i = 0; i < 4; i++) {
+        assert(b_plus_tree_delete(tree, delete_order[i]));
+        assert(!b_plus_tree_find(tree, delete_order[i], nullptr));
+        assert(tree->size == (size_t)(3 - i));
+    }
+
+    // tree is still usable after becoming empty
+    int val = 0;
+    assert(b_plus_tree_insert(tree, 7, 70));
+    assert(b_plus_tree_find(tree, 7, &val));
+    assert(val == 70);
+    b_plus_tree_free(tree);
+
+    // Deleting a promoted separator key (no underflow yet)
+    tree = b_plus_tree_new(2);
+    assert(tree != nullptr);
+    for (int i = 1; i <= 5; i++) {
+        assert(b_plus_tree_insert(tree, i, i * 10));
+    }
+    // left leaf: [1, 2], right leaf: [3, 4, 5], root separator: 3
+    assert(b_plus_tree_delete(tree, 3));
+    assert(tree->size == 4);
+    assert(!b_plus_tree_find(tree, 3, nullptr));
+
+    int remaining[4] = {1, 2, 4, 5};
+    for (int i = 0; i < 4; i++) {
+        assert(b_plus_tree_find(tree, remaining[i], &val));
+        assert(val == remaining[i] * 10);
+    }
+
+    b_plus_tree_free(tree);
+    printf("PASS: b_plus_tree_test_simple_delete()\n");
+}
+
 void run_b_plus_tree_tests() {
     b_plus_tree_test_simple_inserts();
     b_plus_tree_test_split();
+    b_plus_tree_test_insert_multi_level();
+    b_plus_tree_test_simple_delete();
 }
