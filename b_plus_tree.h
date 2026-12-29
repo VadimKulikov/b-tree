@@ -35,13 +35,17 @@ struct BPlusTreeNode {
 
 typedef struct BPlusTree {
     size_t order;
+
+    size_t min_keys;
     size_t max_keys;
-    size_t max_node_records;
-    size_t max_node_children;
+
+    size_t min_records;
+    size_t max_records;
+
+    size_t max_children;
     size_t size;
     b_plus_tree_node* root;
 } b_plus_tree;
-
 
 b_plus_tree* b_plus_tree_new(size_t order);
 void b_plus_tree_free(b_plus_tree* t);

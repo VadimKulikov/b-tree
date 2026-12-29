@@ -28,8 +28,7 @@ static b_plus_tree_node* new_node(node_type type, const b_plus_tree* t) {
     if (type == LEAF_NODE) {
         // we reserve extra space to gracefully handle case when node overflows and needs to be
         // split
-        b_plus_tree_record* records =
-            malloc(sizeof(b_plus_tree_record) * (t->max_node_records + 1));
+        b_plus_tree_record* records = malloc(sizeof(b_plus_tree_record) * (t->max_records + 1));
         if (records == nullptr) {
             free(n);
             return nullptr;
@@ -38,8 +37,7 @@ static b_plus_tree_node* new_node(node_type type, const b_plus_tree* t) {
             (b_plus_tree_leaf_node){.next = nullptr, .size_records = 0, .records = records};
 
     } else {
-        b_plus_tree_node** children =
-            malloc(sizeof(b_plus_tree_node*) * (t->max_node_children + 1));
+        b_plus_tree_node** children = malloc(sizeof(b_plus_tree_node*) * (t->max_children + 1));
         if (children == nullptr) {
             free(n);
             return nullptr;
@@ -68,9 +66,11 @@ b_plus_tree* b_plus_tree_new(size_t order) {
     // each node can store up to 2order keys and (2order + 1) children;
     tree->order = order;
     tree->size = 0;
-    tree->max_node_records = 2 * order;
-    tree->max_node_children = (2 * order) + 1;
+    tree->max_records = 2 * order;
+    tree->min_records = order;
+    tree->max_children = (2 * order) + 1;
     tree->max_keys = 2 * order;
+    tree->min_keys = order;
     b_plus_tree_node* root = new_node(LEAF_NODE, tree);
     if (root == nullptr) {
         free(tree);
@@ -196,7 +196,7 @@ static void leaf_insert_at(b_plus_tree_leaf_node* node, size_t pos, int key, int
 
 static split_result leaf_split(b_plus_tree_leaf_node* leaf, b_plus_tree_node* new_right_sibling,
                                const b_plus_tree* t) {
-    assert(leaf->size_records == t->max_node_records + 1); // node must be overflown
+    assert(leaf->size_records == t->max_records + 1); // node must be overflown
     assert(new_right_sibling != nullptr && new_right_sibling->type == LEAF_NODE);
 
     // copy records from existing node to the new starting from order
@@ -218,7 +218,7 @@ static split_result leaf_split(b_plus_tree_leaf_node* leaf, b_plus_tree_node* ne
 static split_result internal_split(b_plus_tree_internal_node* node,
                                    b_plus_tree_node* new_right_sibling, const b_plus_tree* t) {
     assert(node->size_keys == t->max_keys + 1);
-    assert(node->size_children == t->max_node_children + 1);
+    assert(node->size_children == t->max_children + 1);
     assert(new_right_sibling != nullptr && new_right_sibling->type == INTERNAL_NODE);
 
     int promoted_key = node->keys[t->order];
@@ -266,7 +266,7 @@ static void internal_insert_at(b_plus_tree_internal_node* node, size_t pos, int 
 
 static bool is_overflown(const b_plus_tree_node* node, const b_plus_tree* t) {
     if (node->type == LEAF_NODE) {
-        return node->node.leaf.size_records > t->max_node_records;
+        return node->node.leaf.size_records > t->max_records;
     }
 
     return node->node.internal.size_keys > t->max_keys;
@@ -274,7 +274,7 @@ static bool is_overflown(const b_plus_tree_node* node, const b_plus_tree* t) {
 
 static bool is_full(const b_plus_tree_node* node, const b_plus_tree* t) {
     if (node->type == LEAF_NODE) {
-        return node->node.leaf.size_records == t->max_node_records;
+        return node->node.leaf.size_records == t->max_records;
     }
 
     return node->node.internal.size_keys == t->max_keys;
@@ -439,11 +439,13 @@ bool b_plus_tree_delete(b_plus_tree* t, int key) {
     b_plus_tree_leaf_node* leaf = &current_node->node.leaf;
     size_t record_pos = leaf_search_pos(leaf, key);
 
-    // record found
-    if (record_pos < leaf->size_records && leaf->records[record_pos].key == key) {
-        leaf_remove_at(leaf, record_pos);
-        t->size -= 1;
+    // key not found
+    if (record_pos >= leaf->size_records || leaf->records[record_pos].key != key) {
+        return true;
     }
+
+    leaf_remove_at(leaf, record_pos);
+    t->size -= 1;
 
     // handle underflow later
 
