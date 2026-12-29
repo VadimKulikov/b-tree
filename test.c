@@ -480,9 +480,73 @@ static void b_plus_tree_test_simple_delete(void) {
     printf("PASS: b_plus_tree_test_simple_delete()\n");
 }
 
+static void b_plus_tree_test_leaf_borrow(void) {
+    int val = 0;
+
+    // 1. Borrow from right leaf (order = 2)
+    // After inserting 1..5: left=[1, 2], right=[3, 4, 5], root key=3
+    b_plus_tree* tree = b_plus_tree_new(2);
+    assert(tree != nullptr);
+    for (int i = 1; i <= 5; i++) {
+        assert(b_plus_tree_insert(tree, i, i * 10));
+    }
+    assert(b_plus_tree_delete(tree, 1));
+    assert(tree->size == 4);
+    assert(!b_plus_tree_find(tree, 1, nullptr));
+    // Left should now be [2, 3], right [4, 5], root separator updated to 4
+    assert(tree->root->type == INTERNAL_NODE);
+    assert(tree->root->node.internal.keys[0] == 4);
+    for (int i = 2; i <= 5; i++) {
+        assert(b_plus_tree_find(tree, i, &val));
+        assert(val == i * 10);
+    }
+    b_plus_tree_free(tree);
+
+    // 2. Borrow from left leaf (order = 2)
+    // After inserting 1..5 and 0: left=[0, 1, 2], right=[3, 4, 5], root key=3
+    tree = b_plus_tree_new(2);
+    assert(tree != nullptr);
+    for (int i = 1; i <= 5; i++) {
+        assert(b_plus_tree_insert(tree, i, i * 10));
+    }
+    assert(b_plus_tree_insert(tree, 0, 0));
+    assert(b_plus_tree_delete(tree, 5)); // right=[3, 4], no underflow yet
+    assert(b_plus_tree_delete(tree, 4)); // right=[3] -> borrows 2 from left
+    assert(tree->size == 4);
+    assert(!b_plus_tree_find(tree, 4, nullptr));
+    assert(!b_plus_tree_find(tree, 5, nullptr));
+    // Left should now be [0, 1], right [2, 3], root separator updated to 2
+    assert(tree->root->type == INTERNAL_NODE);
+    assert(tree->root->node.internal.keys[0] == 2);
+    for (int i = 0; i <= 3; i++) {
+        assert(b_plus_tree_find(tree, i, &val));
+        assert(val == i * 10);
+    }
+    b_plus_tree_free(tree);
+
+    // 3. Borrow from right leaf when underflowed leaf reaches 0 records (order = 1)
+    tree = b_plus_tree_new(1);
+    assert(tree != nullptr);
+    for (int i = 1; i <= 3; i++) {
+        assert(b_plus_tree_insert(tree, i, i * 10));
+    }
+    assert(b_plus_tree_delete(tree, 1));
+    assert(tree->size == 2);
+    assert(!b_plus_tree_find(tree, 1, nullptr));
+    assert(tree->root->node.internal.keys[0] == 3);
+    for (int i = 2; i <= 3; i++) {
+        assert(b_plus_tree_find(tree, i, &val));
+        assert(val == i * 10);
+    }
+    b_plus_tree_free(tree);
+
+    printf("PASS: b_plus_tree_test_leaf_borrow()\n");
+}
+
 void run_b_plus_tree_tests() {
     b_plus_tree_test_simple_inserts();
     b_plus_tree_test_split();
     b_plus_tree_test_insert_multi_level();
     b_plus_tree_test_simple_delete();
+    b_plus_tree_test_leaf_borrow();
 }

@@ -404,18 +404,79 @@ bool b_plus_tree_insert(b_plus_tree* t, int key, int value) {
     return true;
 }
 
-static void leaf_remove_at(b_plus_tree_leaf_node* node, size_t pos) {
+static bool is_underflown(const b_plus_tree_node* node, const b_plus_tree* t) {
+    if (node->type == LEAF_NODE) {
+        return node->node.leaf.size_records < t->min_records;
+    }
+
+    return node->node.internal.size_keys < t->min_keys;
+}
+
+static b_plus_tree_record leaf_remove_at(b_plus_tree_leaf_node* node, size_t pos) {
     assert(node != nullptr && pos < node->size_records);
+    b_plus_tree_record rec = node->records[pos];
     if (pos == node->size_records - 1) {
         // delete from the end
         node->size_records -= 1;
-        return;
+        return rec;
     }
 
     // otherwise shift records after pos to the left
     memmove(&node->records[pos], &node->records[pos + 1],
             sizeof(*(node->records)) * (node->size_records - (pos + 1)));
     node->size_records -= 1;
+    return rec;
+}
+
+static void borrow_from_left_leaf(b_plus_tree_leaf_node* left, b_plus_tree_leaf_node* right,
+                                  b_plus_tree_internal_node* parent, size_t separator_idx) {
+    b_plus_tree_record borrowed = leaf_remove_at(left, left->size_records - 1);
+    leaf_insert_at(right, 0, borrowed.key, borrowed.value);
+    parent->keys[separator_idx] = borrowed.key;
+}
+
+static void borrow_from_right_leaf(b_plus_tree_leaf_node* left, b_plus_tree_leaf_node* right,
+                                   b_plus_tree_internal_node* parent, size_t separator_idx) {
+    b_plus_tree_record borrowed = leaf_remove_at(right, 0);
+    leaf_insert_at(left, left->size_records, borrowed.key, borrowed.value);
+    parent->keys[separator_idx] = right->records[0].key;
+}
+
+static void borrow_from_left(b_plus_tree_node* left, b_plus_tree_node* right, b_plus_tree_internal_node* parent, size_t separator_idx) {
+    assert(left != nullptr);
+    assert(right != nullptr);
+    assert(parent != nullptr);
+
+    if (left->type == LEAF_NODE) {
+        assert(right->type == LEAF_NODE);
+        borrow_from_left_leaf(&left->node.leaf, &right->node.leaf, parent, separator_idx);
+    }
+
+    // implement borrowing from internal nodes later
+}
+
+static void borrow_from_right(b_plus_tree_node* left, b_plus_tree_node* right, b_plus_tree_internal_node* parent, size_t separator_idx) {
+    assert(left != nullptr);
+    assert(right != nullptr);
+    assert(parent != nullptr);
+
+    if (left->type == LEAF_NODE) {
+        assert(right->type == LEAF_NODE);
+        borrow_from_right_leaf(&left->node.leaf, &right->node.leaf, parent, separator_idx);
+    }
+
+    // implement borrowing from internal nodes later
+}
+
+static bool can_lend(const b_plus_tree_node* node, const b_plus_tree* t) {
+    if (node == nullptr) {
+        return false;
+    }
+    if (node->type == LEAF_NODE) {
+        return node->node.leaf.size_records > t->min_records;
+    }
+
+    return node->node.internal.size_keys > t->min_keys;
 }
 
 bool b_plus_tree_delete(b_plus_tree* t, int key) {
@@ -423,7 +484,6 @@ bool b_plus_tree_delete(b_plus_tree* t, int key) {
         return false;
     }
 
-    [[maybe_unused]]
     path_node path[64];
     size_t current_depth = 0;
     b_plus_tree_node* current_node = t->root;
@@ -447,7 +507,27 @@ bool b_plus_tree_delete(b_plus_tree* t, int key) {
     leaf_remove_at(leaf, record_pos);
     t->size -= 1;
 
-    // handle underflow later
+    if (current_depth > 0 && is_underflown(current_node, t)) {
+        current_depth -= 1;
+        path_node p = path[current_depth];
+        assert(p.node->type == INTERNAL_NODE);
+        b_plus_tree_internal_node* parent = &p.node->node.internal;
+        b_plus_tree_node* left_sibling = nullptr;
+        b_plus_tree_node* right_sibling = nullptr;
+
+        if (p.child_pos > 0) {
+            left_sibling = parent->children[p.child_pos - 1];
+        }
+        if (p.child_pos + 1 < parent->size_children) {
+            right_sibling = parent->children[p.child_pos + 1];
+        }
+
+        if (can_lend(left_sibling, t)) {
+            borrow_from_left(left_sibling, current_node, parent, p.child_pos - 1);
+        } else if (can_lend(right_sibling, t)) {
+            borrow_from_right(current_node, right_sibling, parent, p.child_pos);
+        }
+    }
 
     return true;
 }
