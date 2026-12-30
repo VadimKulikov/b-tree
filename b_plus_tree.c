@@ -1,5 +1,6 @@
 #include "b_plus_tree.h"
 #include <assert.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -95,6 +96,21 @@ static void free_node(b_plus_tree_node* node) {
         free(internal.children);
         free(internal.keys);
     }
+    free(node);
+}
+
+static void free_single_node(b_plus_tree_node* node) {
+    if (node == nullptr) {
+        return;
+    }
+
+    if (node->type == LEAF_NODE) {
+        free(node->node.leaf.records);
+    } else {
+        free(node->node.internal.children);
+        free(node->node.internal.keys);
+    }
+
     free(node);
 }
 
@@ -442,7 +458,42 @@ static void borrow_from_right_leaf(b_plus_tree_leaf_node* left, b_plus_tree_leaf
     parent->keys[separator_idx] = right->records[0].key;
 }
 
-static void borrow_from_left(b_plus_tree_node* left, b_plus_tree_node* right, b_plus_tree_internal_node* parent, size_t separator_idx) {
+static void borrow_from_left_internal(b_plus_tree_internal_node* left,
+                                      b_plus_tree_internal_node* right,
+                                      b_plus_tree_internal_node* parent, size_t separator_idx) {
+    memmove(&right->keys[1], right->keys, sizeof(*(right->keys)) * right->size_keys);
+    right->keys[0] = parent->keys[separator_idx];
+    right->size_keys += 1;
+
+    memmove(&right->children[1], right->children,
+            sizeof(*(right->children)) * right->size_children);
+    right->children[0] = left->children[left->size_children - 1];
+    right->size_children += 1;
+
+    parent->keys[separator_idx] = left->keys[left->size_keys - 1];
+    left->size_keys -= 1;
+    left->size_children -= 1;
+}
+
+static void borrow_from_right_internal(b_plus_tree_internal_node* left,
+                                       b_plus_tree_internal_node* right,
+                                       b_plus_tree_internal_node* parent, size_t separator_idx) {
+    left->keys[left->size_keys] = parent->keys[separator_idx];
+    left->children[left->size_children] = right->children[0];
+    left->size_keys += 1;
+    left->size_children += 1;
+
+    parent->keys[separator_idx] = right->keys[0];
+
+    memmove(right->keys, &right->keys[1], sizeof(*(right->keys)) * (right->size_keys - 1));
+    memmove(right->children, &right->children[1],
+            sizeof(*(right->children)) * (right->size_children - 1));
+    right->size_keys -= 1;
+    right->size_children -= 1;
+}
+
+static void borrow_from_left(b_plus_tree_node* left, b_plus_tree_node* right,
+                             b_plus_tree_internal_node* parent, size_t separator_idx) {
     assert(left != nullptr);
     assert(right != nullptr);
     assert(parent != nullptr);
@@ -450,12 +501,15 @@ static void borrow_from_left(b_plus_tree_node* left, b_plus_tree_node* right, b_
     if (left->type == LEAF_NODE) {
         assert(right->type == LEAF_NODE);
         borrow_from_left_leaf(&left->node.leaf, &right->node.leaf, parent, separator_idx);
+    } else {
+        assert(right->type == INTERNAL_NODE);
+        borrow_from_left_internal(&left->node.internal, &right->node.internal, parent,
+                                  separator_idx);
     }
-
-    // implement borrowing from internal nodes later
 }
 
-static void borrow_from_right(b_plus_tree_node* left, b_plus_tree_node* right, b_plus_tree_internal_node* parent, size_t separator_idx) {
+static void borrow_from_right(b_plus_tree_node* left, b_plus_tree_node* right,
+                              b_plus_tree_internal_node* parent, size_t separator_idx) {
     assert(left != nullptr);
     assert(right != nullptr);
     assert(parent != nullptr);
@@ -463,9 +517,11 @@ static void borrow_from_right(b_plus_tree_node* left, b_plus_tree_node* right, b
     if (left->type == LEAF_NODE) {
         assert(right->type == LEAF_NODE);
         borrow_from_right_leaf(&left->node.leaf, &right->node.leaf, parent, separator_idx);
+    } else {
+        assert(right->type == INTERNAL_NODE);
+        borrow_from_right_internal(&left->node.internal, &right->node.internal, parent,
+                                   separator_idx);
     }
-
-    // implement borrowing from internal nodes later
 }
 
 static bool can_lend(const b_plus_tree_node* node, const b_plus_tree* t) {
@@ -477,6 +533,72 @@ static bool can_lend(const b_plus_tree_node* node, const b_plus_tree* t) {
     }
 
     return node->node.internal.size_keys > t->min_keys;
+}
+
+static int internal_remove_at(b_plus_tree_internal_node* node, size_t pos) {
+    assert(node != nullptr);
+    assert(pos < node->size_keys);
+
+    int key = node->keys[pos];
+    if (pos == node->size_keys - 1) {
+        node->size_keys -= 1;
+        node->size_children -= 1;
+        return key;
+    }
+
+    size_t keys_to_move = node->size_keys - (pos + 1);
+    memmove(&node->keys[pos], &node->keys[pos + 1], sizeof(*(node->keys)) * keys_to_move);
+    node->size_keys -= 1;
+
+    // remove right child of the key we have removed
+    size_t children_to_move = node->size_children - (pos + 2);
+    memmove(&node->children[pos + 1], &node->children[pos + 2],
+            sizeof(*(node->children)) * children_to_move);
+    node->size_children -= 1;
+
+    return key;
+}
+
+static void merge_leaf_nodes(b_plus_tree_leaf_node* left, b_plus_tree_leaf_node* right,
+                             b_plus_tree_internal_node* parent, size_t separator_idx) {
+
+    memcpy(&left->records[left->size_records], right->records,
+           sizeof(*(right->records)) * right->size_records);
+    left->next = right->next;
+    left->size_records += right->size_records;
+
+    internal_remove_at(parent, separator_idx);
+}
+
+static void merge_internal_nodes(b_plus_tree_internal_node* left, b_plus_tree_internal_node* right,
+                                 b_plus_tree_internal_node* parent, size_t separator_idx) {
+    int separator_key = internal_remove_at(parent, separator_idx);
+    left->keys[left->size_keys] = separator_key;
+    left->size_keys += 1;
+
+    memcpy(&left->keys[left->size_keys], right->keys, sizeof(*(right->keys)) * right->size_keys);
+    left->size_keys += right->size_keys;
+
+    memcpy(&left->children[left->size_children], right->children,
+           sizeof(*(right->children)) * right->size_children);
+    left->size_children += right->size_children;
+}
+
+static void merge_nodes(b_plus_tree_node* left, b_plus_tree_node* right,
+                        b_plus_tree_internal_node* parent, size_t separator_idx) {
+    assert(left != nullptr);
+    assert(right != nullptr);
+    assert(parent != nullptr);
+
+    if (left->type == LEAF_NODE) {
+        assert(right->type == LEAF_NODE);
+        merge_leaf_nodes(&left->node.leaf, &right->node.leaf, parent, separator_idx);
+    } else {
+        assert(right->type == INTERNAL_NODE);
+        merge_internal_nodes(&left->node.internal, &right->node.internal, parent, separator_idx);
+    }
+
+    free_single_node(right);
 }
 
 bool b_plus_tree_delete(b_plus_tree* t, int key) {
@@ -507,7 +629,7 @@ bool b_plus_tree_delete(b_plus_tree* t, int key) {
     leaf_remove_at(leaf, record_pos);
     t->size -= 1;
 
-    if (current_depth > 0 && is_underflown(current_node, t)) {
+    while (current_depth > 0 && is_underflown(current_node, t)) {
         current_depth -= 1;
         path_node p = path[current_depth];
         assert(p.node->type == INTERNAL_NODE);
@@ -524,8 +646,33 @@ bool b_plus_tree_delete(b_plus_tree* t, int key) {
 
         if (can_lend(left_sibling, t)) {
             borrow_from_left(left_sibling, current_node, parent, p.child_pos - 1);
+            break;
         } else if (can_lend(right_sibling, t)) {
             borrow_from_right(current_node, right_sibling, parent, p.child_pos);
+            break;
+        } else {
+            b_plus_tree_node* left = nullptr;
+            b_plus_tree_node* right = nullptr;
+            size_t separator_idx = 0;
+
+            if (left_sibling != nullptr) {
+                left = left_sibling;
+                right = current_node;
+                separator_idx = p.child_pos - 1;
+            } else if (right_sibling != nullptr) {
+                left = current_node;
+                right = right_sibling;
+                separator_idx = p.child_pos;
+            }
+            merge_nodes(left, right, parent, separator_idx);
+
+            // check for empty root
+            if (p.node == t->root && p.node->node.internal.size_keys == 0) {
+                t->root = left;
+                free_single_node(p.node);
+                break;
+            }
+            current_node = p.node;
         }
     }
 
