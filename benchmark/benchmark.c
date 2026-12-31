@@ -1,5 +1,4 @@
 #define _POSIX_C_SOURCE 200809L
-#include "benchmark.h"
 #include "b_tree.h"
 #include "b_plus_tree.h"
 #include <stdio.h>
@@ -23,7 +22,7 @@ static double elapsed_ms(struct timespec start, struct timespec finish) {
     return (finish.tv_sec - start.tv_sec) * 1000.0 + (finish.tv_nsec - start.tv_nsec) / 1e6;
 }
 
-void run_benchmark() {
+static void run_benchmark() {
     srand(42);
     int* keys = malloc(sizeof(int) * TREE_SIZE);
     for (int i = 0; i < TREE_SIZE; i++) {
@@ -60,7 +59,7 @@ void run_benchmark() {
     b_tree_free(t);
 }
 
-void run_b_plus_tree_benchmark() {
+static void run_b_plus_tree_benchmark() {
     srand(42);
     int* keys = malloc(sizeof(int) * TREE_SIZE);
     for (int i = 0; i < TREE_SIZE; i++) {
@@ -95,4 +94,9 @@ void run_b_plus_tree_benchmark() {
 
     free(keys);
     b_plus_tree_free(t);
+}
+
+int main() {
+    run_benchmark();
+    run_b_plus_tree_benchmark();
 }

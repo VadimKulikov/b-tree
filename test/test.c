@@ -1,4 +1,3 @@
-#include "test.h"
 #include "b_plus_tree.h"
 #include "b_tree.h"
 #include <assert.h>
@@ -323,7 +322,7 @@ static void test_mixed_operations(size_t order) {
     printf("PASS: test_mixed_operations(order=%zu)\n", order);
 }
 
-void run_tests() {
+static void run_tests() {
     test_api_edge_cases();
 
     size_t orders[] = {1, 2, 3, 5};
@@ -796,7 +795,7 @@ static void b_plus_tree_test_mixed_operations(size_t order) {
     printf("PASS: b_plus_tree_test_mixed_operations(order=%zu)\n", order);
 }
 
-void run_b_plus_tree_tests() {
+static void run_b_plus_tree_tests() {
     b_plus_tree_test_simple_inserts();
     b_plus_tree_test_split();
     b_plus_tree_test_insert_multi_level();
@@ -811,4 +810,9 @@ void run_b_plus_tree_tests() {
         b_plus_tree_test_mixed_operations(orders[i]);
     }
     printf("All B+ tree tests passed!\n");
+}
+
+int main() {
+    run_tests();
+    run_b_plus_tree_tests();
 }

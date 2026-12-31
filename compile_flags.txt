@@ -2,6 +2,4 @@
 -Wall
 -Wextra
 -Wpedantic
--Ibenchmark
 -Isrc
--Itest

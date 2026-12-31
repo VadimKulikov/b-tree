@@ -8,28 +8,30 @@ SRC_DIR = src
 BENCHMARK_DIR = benchmark
 TEST_DIR = test
 
-SOURCES := main.c $(wildcard $(SRC_DIR)/*.c) $(wildcard $(TEST_DIR)/*.c) $(wildcard $(BENCHMARK_DIR)/*.c)
-HEADERS := $(wildcard $(SRC_DIR)/*.h) $(wildcard $(TEST_DIR)/*.h) $(wildcard $(BENCHMARK_DIR)/*.h)
-TARGET := build/b-tree
+MAIN_SOURCES := $(wildcard $(SRC_DIR)/*.c)
+TEST_SOURCES := $(wildcard $(TEST_DIR)/*.c)
+BENCHMARK_SOURCES := $(wildcard $(BENCHMARK_DIR)/*.c)
+HEADERS := $(wildcard $(SRC_DIR)/*.h)
 
-CPPFLAGS = -I$(SRC_DIR) -I$(BENCHMARK_DIR) -I$(TEST_DIR)
+TEST_TARGET := build/tests
+BENCHMARK_TARGET := build/benchmark
 
-$(TARGET): $(SOURCES) $(HEADERS) Makefile
+CPPFLAGS := -I$(SRC_DIR)
+
+$(TEST_TARGET): $(MAIN_SOURCES) $(TEST_SOURCES) $(HEADERS) Makefile
 	mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(DEBUG_CFLAGS) $(CFLAGS) $(LDFLAGS) $(SOURCES) $(LDLIBS) -o $@
+	$(CC) $(CPPFLAGS) $(DEBUG_CFLAGS) $(CFLAGS) $(LDFLAGS) $(MAIN_SOURCES) $(TEST_SOURCES) $(LDLIBS) -o $@
 
-RELEASE_TARGET := build/b-tree-release
 
-$(RELEASE_TARGET): $(SOURCES) $(HEADERS) Makefile
+$(BENCHMARK_TARGET): $(MAIN_SOURCES) $(BENCHMARK_SOURCES) $(HEADERS) Makefile
 	mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(RELEASE_CFLAGS) $(CFLAGS) $(LDFLAGS) $(SOURCES) $(LDLIBS) -o $@
+	$(CC) $(CPPFLAGS) $(RELEASE_CFLAGS) $(CFLAGS) $(LDFLAGS) $(MAIN_SOURCES) $(BENCHMARK_SOURCES) $(LDLIBS) -o $@
 
 
+.PHONY: test
+test: $(TEST_TARGET)
+	./$(TEST_TARGET)
 
-.PHONY: run
-run: $(TARGET)
-	./$(TARGET)
-
-.PHONY: run-release
-run-release: $(RELEASE_TARGET)
-	./$(RELEASE_TARGET)
+.PHONY: benchmark
+benchmark: $(BENCHMARK_TARGET)
+	./$(BENCHMARK_TARGET)
