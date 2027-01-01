@@ -1,8 +1,8 @@
 CC = gcc
 CFLAGS = -std=c2x -Wall -Werror -Wextra -Wpedantic
 
-DEBUG_CFLAGS = -fsanitize=address,undefined -g
-RELEASE_CFLAGS = -O3
+TEST_CFLAGS = -fsanitize=address,undefined -g
+BENCHMARK_CFLAGS = -O3 -g -fno-omit-frame-pointer
 
 SRC_DIR = src
 BENCHMARK_DIR = benchmark
@@ -20,13 +20,12 @@ CPPFLAGS := -I$(SRC_DIR)
 
 $(TEST_TARGET): $(MAIN_SOURCES) $(TEST_SOURCES) $(HEADERS) Makefile
 	mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(DEBUG_CFLAGS) $(CFLAGS) $(LDFLAGS) $(MAIN_SOURCES) $(TEST_SOURCES) $(LDLIBS) -o $@
+	$(CC) $(CPPFLAGS) $(TEST_CFLAGS) $(CFLAGS) $(LDFLAGS) $(MAIN_SOURCES) $(TEST_SOURCES) $(LDLIBS) -o $@
 
 
 $(BENCHMARK_TARGET): $(MAIN_SOURCES) $(BENCHMARK_SOURCES) $(HEADERS) Makefile
 	mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(RELEASE_CFLAGS) $(CFLAGS) $(LDFLAGS) $(MAIN_SOURCES) $(BENCHMARK_SOURCES) $(LDLIBS) -o $@
-
+	$(CC) $(CPPFLAGS) $(BENCHMARK_CFLAGS) $(CFLAGS) $(LDFLAGS) $(MAIN_SOURCES) $(BENCHMARK_SOURCES) $(LDLIBS) -o $@
 
 .PHONY: test
 test: $(TEST_TARGET)
@@ -34,4 +33,4 @@ test: $(TEST_TARGET)
 
 .PHONY: benchmark
 benchmark: $(BENCHMARK_TARGET)
-	./$(BENCHMARK_TARGET)
+	./$(BENCHMARK_TARGET) $(ARGS)

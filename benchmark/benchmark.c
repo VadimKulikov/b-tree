@@ -4,10 +4,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
+#include <string.h>
 
 // so our reads are not optimized out
 static volatile unsigned long long sink;
 static int TREE_SIZE = 10000000;
+static int TREE_ORDER = 1024;
 
 static struct timespec monotonic_now(void) {
     struct timespec ts;
@@ -29,7 +31,7 @@ static void run_benchmark() {
         keys[i] = rand();
     }
     struct timespec start = monotonic_now();
-    b_tree* t = b_tree_new(1024);
+    b_tree* t = b_tree_new(TREE_ORDER);
     for (int i = 0; i < TREE_SIZE; i++) {
         b_tree_add(t, keys[i], rand());
     }
@@ -50,10 +52,10 @@ static void run_benchmark() {
     }
     struct timespec finish = monotonic_now();
 
-    printf("B-tree add finished in %f.2 ms\n", elapsed_ms(start, add_finish));
-    printf("B-tree find finished in %f.2 ms\n", elapsed_ms(add_finish, find_finish));
-    printf("B-tree delete finished in %f.2 ms\n", elapsed_ms(find_finish, finish));
-    printf("B-tree benchmark finished in %f.2 ms\n", elapsed_ms(start, finish));
+    printf("B-tree add finished in %.2f ms\n", elapsed_ms(start, add_finish));
+    printf("B-tree find finished in %.2f ms\n", elapsed_ms(add_finish, find_finish));
+    printf("B-tree delete finished in %.2f ms\n", elapsed_ms(find_finish, finish));
+    printf("B-tree benchmark finished in %.2f ms\n", elapsed_ms(start, finish));
 
     free(keys);
     b_tree_free(t);
@@ -66,7 +68,7 @@ static void run_b_plus_tree_benchmark() {
         keys[i] = rand();
     }
     struct timespec start = monotonic_now();
-    b_plus_tree* t = b_plus_tree_new(1024);
+    b_plus_tree* t = b_plus_tree_new(TREE_ORDER);
     for (int i = 0; i < TREE_SIZE; i++) {
         b_plus_tree_insert(t, keys[i], rand());
     }
@@ -96,7 +98,17 @@ static void run_b_plus_tree_benchmark() {
     b_plus_tree_free(t);
 }
 
-int main() {
-    run_benchmark();
-    run_b_plus_tree_benchmark();
+int main(int argc, char *argv[]) {
+    if (argc > 1) {
+        char* tree = argv[1];
+        if (strcmp("bplustree", tree) == 0) {
+            run_b_plus_tree_benchmark();
+        } else if (strcmp("btree", tree) == 0) {
+            run_benchmark();
+        } else {
+            printf("Unknown command line argument passed");
+        }
+    } else {
+        printf("No command line arguments passed\n");
+    }
 }
