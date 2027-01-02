@@ -1,12 +1,21 @@
 #pragma once
 #include <stddef.h>
+#include <stdint.h>
 
 typedef enum NodeType { INTERNAL_NODE, LEAF_NODE } node_type;
+
+/*
+ * Byte slice to represent keys
+ */
+typedef struct Slice {
+    uint8_t* bytes;
+    size_t size;
+} slice;
 
 typedef struct BPlusTreeNode b_plus_tree_node;
 
 typedef struct BPlusTreeRecord {
-    int key;
+    slice key;
     int value;
 } b_plus_tree_record;
 
@@ -20,7 +29,7 @@ struct BPlusTreeLeafNode {
 
 typedef struct BPlusTreeInternalNode {
     size_t size_keys;
-    int* keys;
+    slice* keys;
     size_t size_children;
     b_plus_tree_node** children;
 } b_plus_tree_internal_node;
@@ -49,6 +58,6 @@ typedef struct BPlusTree {
 
 b_plus_tree* b_plus_tree_new(size_t order);
 void b_plus_tree_free(b_plus_tree* t);
-bool b_plus_tree_find(const b_plus_tree* t, int key, int* result);
-bool b_plus_tree_insert(b_plus_tree* t, int key, int value);
-bool b_plus_tree_delete(b_plus_tree* t, int key);
+bool b_plus_tree_find(const b_plus_tree* t, slice key, int* result);
+bool b_plus_tree_insert(b_plus_tree* t, slice key, int value);
+bool b_plus_tree_delete(b_plus_tree* t, slice key);

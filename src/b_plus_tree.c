@@ -1,8 +1,49 @@
 #include "b_plus_tree.h"
 #include <assert.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+
+/*
+ * returns 1 if slice a is bigger than b
+ * -1 if a is less than b
+ * 0 if they are equal
+ */
+static int slice_cmp(slice a, slice b) {
+    assert(a.bytes != nullptr);
+    assert(a.size > 0);
+    assert(b.bytes != nullptr);
+    assert(b.size > 0);
+
+    size_t min = (a.size > b.size) ? b.size : a.size;
+    int byte_cmp_res = memcmp(a.bytes, b.bytes, min);
+
+    if (byte_cmp_res != 0 || a.size == b.size) {
+        return byte_cmp_res;
+    }
+
+    int size_res = (a.size > b.size) ? 1 : -1;
+    return size_res;
+}
+
+static slice slice_clone(slice s) {
+    assert(s.bytes != nullptr);
+    assert(s.size > 0);
+
+    uint8_t* bytes = malloc(sizeof(uint8_t) * s.size);
+    if (bytes == nullptr) {
+        return (slice){.bytes = nullptr, .size = 0};
+    }
+    memcpy(bytes, s.bytes, sizeof(uint8_t) * s.size);
+
+    return (slice){.bytes = bytes, .size = s.size};
+}
+
+static void slice_free(slice s) {
+    assert(s.bytes != nullptr);
+    free(s.bytes);
+}
 
 /*
  * Node split creates a key, that is promoted
@@ -11,7 +52,7 @@
  */
 typedef struct SplitResult {
     // in b+-tree only keys can be promoted up from nodes
-    int promoted_key;
+    slice promoted_key;
     b_plus_tree_node* new_right_sibling;
 } split_result;
 
@@ -43,7 +84,7 @@ static b_plus_tree_node* new_node(node_type type, const b_plus_tree* t) {
             free(n);
             return nullptr;
         }
-        int* keys = malloc(sizeof(int) * (t->max_keys + 1));
+        slice* keys = malloc(sizeof(slice) * (t->max_keys + 1));
         if (keys == nullptr) {
             free(children);
             free(n);
@@ -87,6 +128,9 @@ static void free_node(b_plus_tree_node* node) {
     }
     if (node->type == LEAF_NODE) {
         b_plus_tree_leaf_node leaf = node->node.leaf;
+        for (size_t i = 0; i < leaf.size_records; i++) {
+            slice_free(leaf.records[i].key);
+        }
         free(leaf.records);
     } else {
         b_plus_tree_internal_node internal = node->node.internal;
@@ -94,6 +138,9 @@ static void free_node(b_plus_tree_node* node) {
             free_node(internal.children[i]);
         }
         free(internal.children);
+        for (size_t i = 0; i < internal.size_keys; i++) {
+            slice_free(internal.keys[i]);
+        }
         free(internal.keys);
     }
     free(node);
@@ -129,14 +176,14 @@ void b_plus_tree_free(b_plus_tree* t) {
 /*
  * Finds where record with a certain key is at or at which position is should be inserted
  */
-static size_t leaf_search_pos(const b_plus_tree_leaf_node* node, int key) {
+static size_t leaf_search_pos(const b_plus_tree_leaf_node* node, slice key) {
     size_t left = 0;
     size_t right = node->size_records;
     while (left < right) {
         // overflow fix
         size_t mid = left + (right - left) / 2;
-        int node_key = node->records[mid].key;
-        if (node_key >= key) {
+        slice node_key = node->records[mid].key;
+        if (slice_cmp(node_key, key) >= 0) {
             right = mid;
         } else {
             left = mid + 1;
@@ -148,14 +195,14 @@ static size_t leaf_search_pos(const b_plus_tree_leaf_node* node, int key) {
 /*
  * Returns position of a children whose keys range contain given key
  */
-static size_t internal_search_pos(const b_plus_tree_internal_node* node, int key) {
+static size_t internal_search_pos(const b_plus_tree_internal_node* node, slice key) {
     size_t left = 0;
     size_t right = node->size_keys;
     while (left < right) {
         // overflow fix
         size_t mid = left + (right - left) / 2;
-        int node_key = node->keys[mid];
-        if (node_key <= key) {
+        slice node_key = node->keys[mid];
+        if (slice_cmp(node_key, key) <= 0) {
             left = mid + 1;
         } else {
             right = mid;
@@ -164,8 +211,11 @@ static size_t internal_search_pos(const b_plus_tree_internal_node* node, int key
     return left;
 }
 
-bool b_plus_tree_find(const b_plus_tree* t, int key, int* result) {
+bool b_plus_tree_find(const b_plus_tree* t, slice key, int* result) {
     if (t == nullptr || t->root == nullptr) {
+        return false;
+    }
+    if (key.bytes == nullptr || key.size == 0) {
         return false;
     }
     b_plus_tree_node* current_node = t->root;
@@ -182,7 +232,7 @@ bool b_plus_tree_find(const b_plus_tree* t, int key, int* result) {
         return false;
     }
     b_plus_tree_record rec = leaf->records[rec_pos];
-    if (rec.key != key) {
+    if (slice_cmp(rec.key, key) != 0) {
         return false;
     }
 
@@ -193,7 +243,7 @@ bool b_plus_tree_find(const b_plus_tree* t, int key, int* result) {
     return true;
 }
 
-static void leaf_insert_at(b_plus_tree_leaf_node* node, size_t pos, int key, int value) {
+static void leaf_insert_at(b_plus_tree_leaf_node* node, size_t pos, slice key, int value) {
     assert(node != nullptr && pos <= node->size_records);
     b_plus_tree_record rec = {.key = key, .value = value};
     if (pos == node->size_records) {
@@ -211,7 +261,7 @@ static void leaf_insert_at(b_plus_tree_leaf_node* node, size_t pos, int key, int
 }
 
 static split_result leaf_split(b_plus_tree_leaf_node* leaf, b_plus_tree_node* new_right_sibling,
-                               const b_plus_tree* t) {
+                               const b_plus_tree* t, slice promoted_key) {
     assert(leaf->size_records == t->max_records + 1); // node must be overflown
     assert(new_right_sibling != nullptr && new_right_sibling->type == LEAF_NODE);
 
@@ -224,11 +274,14 @@ static split_result leaf_split(b_plus_tree_leaf_node* leaf, b_plus_tree_node* ne
     new_right_leaf->size_records = records_to_copy;
     leaf->size_records = t->order;
 
+    // assert that we have selected promoted key in preallocation phase correctly
+    assert(slice_cmp(promoted_key, new_right_leaf->records[0].key) == 0);
+
     // update pointers
     new_right_leaf->next = leaf->next;
     leaf->next = new_right_leaf;
-    return (split_result){.promoted_key = new_right_leaf->records[0].key,
-                          .new_right_sibling = new_right_sibling};
+
+    return (split_result){.promoted_key = promoted_key, .new_right_sibling = new_right_sibling};
 }
 
 static split_result internal_split(b_plus_tree_internal_node* node,
@@ -237,7 +290,7 @@ static split_result internal_split(b_plus_tree_internal_node* node,
     assert(node->size_children == t->max_children + 1);
     assert(new_right_sibling != nullptr && new_right_sibling->type == INTERNAL_NODE);
 
-    int promoted_key = node->keys[t->order];
+    slice promoted_key = node->keys[t->order];
     b_plus_tree_internal_node* internal_sibling = &new_right_sibling->node.internal;
 
     size_t keys_to_copy = t->order;
@@ -255,7 +308,7 @@ static split_result internal_split(b_plus_tree_internal_node* node,
     return (split_result){.new_right_sibling = new_right_sibling, .promoted_key = promoted_key};
 }
 
-static void internal_insert_at(b_plus_tree_internal_node* node, size_t pos, int key,
+static void internal_insert_at(b_plus_tree_internal_node* node, size_t pos, slice key,
                                b_plus_tree_node* right_child) {
     assert(node != nullptr && pos <= node->size_keys);
     if (pos == node->size_keys) {
@@ -296,19 +349,14 @@ static bool is_full(const b_plus_tree_node* node, const b_plus_tree* t) {
     return node->node.internal.size_keys == t->max_keys;
 }
 
-static split_result split(b_plus_tree_node* node, b_plus_tree_node* new_right_sibling,
-                          const b_plus_tree* t) {
-    if (node->type == LEAF_NODE) {
-        return leaf_split(&node->node.leaf, new_right_sibling, t);
-    }
-
-    return internal_split(&node->node.internal, new_right_sibling, t);
-}
-
-bool b_plus_tree_insert(b_plus_tree* t, int key, int value) {
+bool b_plus_tree_insert(b_plus_tree* t, slice key, int value) {
     if (t == nullptr || t->root == nullptr) {
         return false;
     }
+    if (key.bytes == nullptr || key.size == 0) {
+        return false;
+    }
+
     // using stack allocated array instead of heap allocated stack like in b-tree
     // so we can reduce number of malloc calls and have less ways to fail an insert
     path_node path[64];
@@ -325,11 +373,16 @@ bool b_plus_tree_insert(b_plus_tree* t, int key, int value) {
 
     b_plus_tree_leaf_node* leaf = &current_node->node.leaf;
     size_t record_pos = leaf_search_pos(leaf, key);
-    if (record_pos < leaf->size_records && leaf->records[record_pos].key == key) {
+    if (record_pos < leaf->size_records && slice_cmp(leaf->records[record_pos].key, key) == 0) {
         leaf->records[record_pos].value = value;
         return true;
     }
 
+    // Tree needs its own copy of key
+    slice owned_key = slice_clone(key);
+    if (owned_key.bytes == nullptr) {
+        return false;
+    }
     bool need_leaf = is_full(current_node, t);
     size_t internal_nodes_needed = 0;
     if (need_leaf) {
@@ -352,16 +405,33 @@ bool b_plus_tree_insert(b_plus_tree* t, int key, int value) {
     // pointers to preallocated nodes;
     b_plus_tree_node* prealloc_leaf = nullptr;
     b_plus_tree_node* prealloc_internals[65];
+    slice prealloc_promoted_key = {};
 
     if (need_leaf) {
+        // prealloc promoted key slice
+        if (record_pos < t->order) {
+            prealloc_promoted_key = slice_clone(leaf->records[t->order - 1].key);
+        } else if (record_pos > t->order) {
+            prealloc_promoted_key = slice_clone(leaf->records[t->order].key);
+        } else {
+            prealloc_promoted_key = slice_clone(owned_key);
+        }
+        if (prealloc_promoted_key.bytes == nullptr) {
+            slice_free(owned_key);
+            return false;
+        }
         prealloc_leaf = new_node(LEAF_NODE, t);
         if (prealloc_leaf == nullptr) {
+            slice_free(owned_key);
+            slice_free(prealloc_promoted_key);
             return false;
         }
 
         for (size_t i = 0; i < internal_nodes_needed; i++) {
             b_plus_tree_node* node = new_node(INTERNAL_NODE, t);
             if (node == nullptr) {
+                slice_free(owned_key);
+                slice_free(prealloc_promoted_key);
                 free_node(prealloc_leaf);
                 for (size_t j = 0; j < i; j++) {
                     free_node(prealloc_internals[j]);
@@ -372,7 +442,7 @@ bool b_plus_tree_insert(b_plus_tree* t, int key, int value) {
         }
     }
 
-    leaf_insert_at(leaf, record_pos, key, value);
+    leaf_insert_at(leaf, record_pos, owned_key, value);
     b_plus_tree_node* left_child = current_node;
     size_t next_internal = 0;
 
@@ -380,15 +450,18 @@ bool b_plus_tree_insert(b_plus_tree* t, int key, int value) {
         b_plus_tree_node* new_right_sibling = nullptr;
 
         // use prallocated nodes depending on current node type
+        split_result sr;
         if (left_child->type == LEAF_NODE) {
             new_right_sibling = prealloc_leaf;
+            sr = leaf_split(&left_child->node.leaf, new_right_sibling, t, prealloc_promoted_key);
             prealloc_leaf = nullptr;
+            prealloc_promoted_key = (slice){.bytes = nullptr, .size = 0};
         } else {
             assert(next_internal < internal_nodes_needed);
             new_right_sibling = prealloc_internals[next_internal];
             next_internal += 1;
+            sr = internal_split(&left_child->node.internal, new_right_sibling, t);
         }
-        split_result sr = split(left_child, new_right_sibling, t);
         if (current_depth == 0) {
             // pull new root node from preallocated array
             assert(next_internal < internal_nodes_needed);
@@ -428,7 +501,10 @@ static bool is_underflown(const b_plus_tree_node* node, const b_plus_tree* t) {
     return node->node.internal.size_keys < t->min_keys;
 }
 
-static b_plus_tree_record leaf_remove_at(b_plus_tree_leaf_node* node, size_t pos) {
+/*
+ * Removes record from leaf at given index and transfers ownership of that record to the caller
+ */
+static b_plus_tree_record leaf_pop_at(b_plus_tree_leaf_node* node, size_t pos) {
     assert(node != nullptr && pos < node->size_records);
     b_plus_tree_record rec = node->records[pos];
     if (pos == node->size_records - 1) {
@@ -446,16 +522,22 @@ static b_plus_tree_record leaf_remove_at(b_plus_tree_leaf_node* node, size_t pos
 
 static void borrow_from_left_leaf(b_plus_tree_leaf_node* left, b_plus_tree_leaf_node* right,
                                   b_plus_tree_internal_node* parent, size_t separator_idx) {
-    b_plus_tree_record borrowed = leaf_remove_at(left, left->size_records - 1);
+    b_plus_tree_record borrowed = leaf_pop_at(left, left->size_records - 1);
     leaf_insert_at(right, 0, borrowed.key, borrowed.value);
-    parent->keys[separator_idx] = borrowed.key;
+    // TODO: This will fail and break tree structure on OMM. Need to fix
+    slice new_separator = slice_clone(right->records[0].key);
+    slice_free(parent->keys[separator_idx]);
+    parent->keys[separator_idx] = new_separator;
 }
 
 static void borrow_from_right_leaf(b_plus_tree_leaf_node* left, b_plus_tree_leaf_node* right,
                                    b_plus_tree_internal_node* parent, size_t separator_idx) {
-    b_plus_tree_record borrowed = leaf_remove_at(right, 0);
+    b_plus_tree_record borrowed = leaf_pop_at(right, 0);
     leaf_insert_at(left, left->size_records, borrowed.key, borrowed.value);
-    parent->keys[separator_idx] = right->records[0].key;
+    // TODO: This will fail and break tree structure on OMM. Need to fix
+    slice new_separator = slice_clone(right->records[0].key);
+    slice_free(parent->keys[separator_idx]);
+    parent->keys[separator_idx] = new_separator;
 }
 
 static void borrow_from_left_internal(b_plus_tree_internal_node* left,
@@ -535,11 +617,14 @@ static bool can_lend(const b_plus_tree_node* node, const b_plus_tree* t) {
     return node->node.internal.size_keys > t->min_keys;
 }
 
-static int internal_remove_at(b_plus_tree_internal_node* node, size_t pos) {
+/*
+ * Removes key at given position and transfers it's ownership to the caller
+ */
+static slice internal_pop_at(b_plus_tree_internal_node* node, size_t pos) {
     assert(node != nullptr);
     assert(pos < node->size_keys);
 
-    int key = node->keys[pos];
+    slice key = node->keys[pos];
     if (pos == node->size_keys - 1) {
         node->size_keys -= 1;
         node->size_children -= 1;
@@ -567,12 +652,13 @@ static void merge_leaf_nodes(b_plus_tree_leaf_node* left, b_plus_tree_leaf_node*
     left->next = right->next;
     left->size_records += right->size_records;
 
-    internal_remove_at(parent, separator_idx);
+    slice removed_key = internal_pop_at(parent, separator_idx);
+    slice_free(removed_key);
 }
 
 static void merge_internal_nodes(b_plus_tree_internal_node* left, b_plus_tree_internal_node* right,
                                  b_plus_tree_internal_node* parent, size_t separator_idx) {
-    int separator_key = internal_remove_at(parent, separator_idx);
+    slice separator_key = internal_pop_at(parent, separator_idx);
     left->keys[left->size_keys] = separator_key;
     left->size_keys += 1;
 
@@ -601,8 +687,11 @@ static void merge_nodes(b_plus_tree_node* left, b_plus_tree_node* right,
     free_single_node(right);
 }
 
-bool b_plus_tree_delete(b_plus_tree* t, int key) {
+bool b_plus_tree_delete(b_plus_tree* t, slice key) {
     if (t == nullptr || t->root == nullptr) {
+        return false;
+    }
+    if (key.bytes == nullptr || key.size == 0) {
         return false;
     }
 
@@ -622,11 +711,12 @@ bool b_plus_tree_delete(b_plus_tree* t, int key) {
     size_t record_pos = leaf_search_pos(leaf, key);
 
     // key not found
-    if (record_pos >= leaf->size_records || leaf->records[record_pos].key != key) {
+    if (record_pos >= leaf->size_records || slice_cmp(leaf->records[record_pos].key, key) != 0) {
         return true;
     }
 
-    leaf_remove_at(leaf, record_pos);
+    b_plus_tree_record removed_rec = leaf_pop_at(leaf, record_pos);
+    slice_free(removed_rec.key);
     t->size -= 1;
 
     while (current_depth > 0 && is_underflown(current_node, t)) {

@@ -1,62 +1,104 @@
 #include "b_plus_tree.h"
+#include <arpa/inet.h>
 #include <assert.h>
-#include <limits.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
-static void b_plus_tree_test_simple_inserts() {
+typedef struct IntKey {
+    uint8_t bytes[4];
+} int_key;
+
+// Stores a non-negative int in big-endian byte order so byte comparison matches numeric order.
+static int_key make_int_key(int value) {
+    assert(value >= 0);
+    uint32_t big_endian = htonl((uint32_t)value);
+    int_key k;
+    memcpy(k.bytes, &big_endian, sizeof(k.bytes));
+    return k;
+}
+
+static slice int_key_slice(int_key* k) {
+    return (slice){.bytes = k->bytes, .size = sizeof(k->bytes)};
+}
+
+static slice str_slice(const char* s) {
+    return (slice){.bytes = (uint8_t*)s, .size = strlen(s)};
+}
+
+static int test_slice_cmp(slice a, slice b) {
+    size_t min = (a.size < b.size) ? a.size : b.size;
+    int cmp = memcmp(a.bytes, b.bytes, min);
+    if (cmp != 0 || a.size == b.size) {
+        return cmp;
+    }
+    return (a.size > b.size) ? 1 : -1;
+}
+
+static bool insert_int(b_plus_tree* tree, int key, int value) {
+    int_key k = make_int_key(key);
+    return b_plus_tree_insert(tree, int_key_slice(&k), value);
+}
+
+static bool find_int(const b_plus_tree* tree, int key, int* result) {
+    int_key k = make_int_key(key);
+    return b_plus_tree_find(tree, int_key_slice(&k), result);
+}
+
+static bool delete_int(b_plus_tree* tree, int key) {
+    int_key k = make_int_key(key);
+    return b_plus_tree_delete(tree, int_key_slice(&k));
+}
+
+static bool slice_equals_int(slice s, int expected) {
+    int_key k = make_int_key(expected);
+    return test_slice_cmp(s, int_key_slice(&k)) == 0;
+}
+
+static void b_plus_tree_test_simple_inserts(void) {
     b_plus_tree* tree = b_plus_tree_new(2);
     int keys[3] = {5, 2, 10};
     for (int i = 0; i < 3; i++) {
-        assert(b_plus_tree_insert(tree, keys[i], keys[i]));
+        assert(insert_int(tree, keys[i], keys[i]));
     }
-    // verify that all of the keys are present
     for (int i = 0; i < 3; i++) {
-        int result;
-        assert(b_plus_tree_find(tree, keys[i], &result));
+        int result = 0;
+        assert(find_int(tree, keys[i], &result));
         assert(result == keys[i]);
     }
 
-    // perform an upsert and verify value has changed
+    // upsert should update value without increasing size
     int upsert_key = keys[0];
     int upsert_value = 128;
-    assert(b_plus_tree_insert(tree, upsert_key, upsert_value));
+    assert(insert_int(tree, upsert_key, upsert_value));
+    assert(tree->size == 3);
 
-    int result;
-    assert(b_plus_tree_find(tree, upsert_key, &result));
+    int result = 0;
+    assert(find_int(tree, upsert_key, &result));
     assert(result == upsert_value);
 
     b_plus_tree_free(tree);
+    printf("PASS: b_plus_tree_test_simple_inserts()\n");
 }
 
-static void b_plus_tree_test_split() {
+static void b_plus_tree_test_split(void) {
     b_plus_tree* tree = b_plus_tree_new(2);
     assert(tree != nullptr);
     int given_tree_size = 10;
-    int keys[10] = {
-        5,
-        2,
-        10,
-        1,
-        7,
-        8,
-        20,
-        15,
-        3,
-        6
-    };
+    int keys[10] = {5, 2, 10, 1, 7, 8, 20, 15, 3, 6};
     for (int i = 0; i < given_tree_size; i++) {
-        assert(b_plus_tree_insert(tree, keys[i], keys[i]));
+        assert(insert_int(tree, keys[i], keys[i]));
     }
     assert(tree->size == 10);
-    // verify that all of the keys are present
     for (int i = 0; i < given_tree_size; i++) {
-        int result;
-        assert(b_plus_tree_find(tree, keys[i], &result));
+        int result = 0;
+        assert(find_int(tree, keys[i], &result));
         assert(result == keys[i]);
     }
 
     b_plus_tree_free(tree);
+    printf("PASS: b_plus_tree_test_split()\n");
 }
 
 static void b_plus_tree_test_insert_multi_level(void) {
@@ -64,22 +106,22 @@ static void b_plus_tree_test_insert_multi_level(void) {
     assert(tree != nullptr);
 
     for (int i = 1; i <= 50; i++) {
-        assert(b_plus_tree_insert(tree, i, i * 10));
+        assert(insert_int(tree, i, i * 10));
     }
     assert(tree->size == 50);
 
     int val = 0;
     for (int i = 1; i <= 50; i++) {
-        assert(b_plus_tree_find(tree, i, &val));
+        assert(find_int(tree, i, &val));
         assert(val == i * 10);
     }
-    assert(!b_plus_tree_find(tree, 0, &val));
-    assert(!b_plus_tree_find(tree, 51, &val));
+    assert(!find_int(tree, 0, &val));
+    assert(!find_int(tree, 51, &val));
 
     // upsert after splits should update value without changing size
-    assert(b_plus_tree_insert(tree, 25, 999));
+    assert(insert_int(tree, 25, 999));
     assert(tree->size == 50);
-    assert(b_plus_tree_find(tree, 25, &val));
+    assert(find_int(tree, 25, &val));
     assert(val == 999);
 
     b_plus_tree_free(tree);
@@ -87,51 +129,50 @@ static void b_plus_tree_test_insert_multi_level(void) {
 }
 
 static void b_plus_tree_test_simple_delete(void) {
-    assert(!b_plus_tree_delete(nullptr, 1));
+    assert(!delete_int(nullptr, 1));
 
     b_plus_tree* tree = b_plus_tree_new(2);
     assert(tree != nullptr);
 
     // delete from empty tree
-    assert(b_plus_tree_delete(tree, 42));
+    assert(delete_int(tree, 42));
     assert(tree->size == 0);
 
     // single-leaf deletes: middle, first, last, sole remaining
     int keys[4] = {10, 20, 30, 40};
     for (int i = 0; i < 4; i++) {
-        assert(b_plus_tree_insert(tree, keys[i], keys[i] * 2));
+        assert(insert_int(tree, keys[i], keys[i] * 2));
     }
-    assert(b_plus_tree_delete(tree, 99)); // missing key
+    assert(delete_int(tree, 99)); // missing key
     assert(tree->size == 4);
 
     int delete_order[4] = {20, 10, 40, 30};
     for (int i = 0; i < 4; i++) {
-        assert(b_plus_tree_delete(tree, delete_order[i]));
-        assert(!b_plus_tree_find(tree, delete_order[i], nullptr));
+        assert(delete_int(tree, delete_order[i]));
+        assert(!find_int(tree, delete_order[i], nullptr));
         assert(tree->size == (size_t)(3 - i));
     }
 
     // tree is still usable after becoming empty
     int val = 0;
-    assert(b_plus_tree_insert(tree, 7, 70));
-    assert(b_plus_tree_find(tree, 7, &val));
+    assert(insert_int(tree, 7, 70));
+    assert(find_int(tree, 7, &val));
     assert(val == 70);
     b_plus_tree_free(tree);
 
-    // Deleting a promoted separator key (no underflow yet)
+    // deleting a promoted separator key (no underflow yet)
     tree = b_plus_tree_new(2);
     assert(tree != nullptr);
     for (int i = 1; i <= 5; i++) {
-        assert(b_plus_tree_insert(tree, i, i * 10));
+        assert(insert_int(tree, i, i * 10));
     }
-    // left leaf: [1, 2], right leaf: [3, 4, 5], root separator: 3
-    assert(b_plus_tree_delete(tree, 3));
+    assert(delete_int(tree, 3));
     assert(tree->size == 4);
-    assert(!b_plus_tree_find(tree, 3, nullptr));
+    assert(!find_int(tree, 3, nullptr));
 
     int remaining[4] = {1, 2, 4, 5};
     for (int i = 0; i < 4; i++) {
-        assert(b_plus_tree_find(tree, remaining[i], &val));
+        assert(find_int(tree, remaining[i], &val));
         assert(val == remaining[i] * 10);
     }
 
@@ -143,42 +184,38 @@ static void b_plus_tree_test_leaf_borrow(void) {
     int val = 0;
 
     // 1. Borrow from right leaf (order = 2)
-    // After inserting 1..5: left=[1, 2], right=[3, 4, 5], root key=3
     b_plus_tree* tree = b_plus_tree_new(2);
     assert(tree != nullptr);
     for (int i = 1; i <= 5; i++) {
-        assert(b_plus_tree_insert(tree, i, i * 10));
+        assert(insert_int(tree, i, i * 10));
     }
-    assert(b_plus_tree_delete(tree, 1));
+    assert(delete_int(tree, 1));
     assert(tree->size == 4);
-    assert(!b_plus_tree_find(tree, 1, nullptr));
-    // Left should now be [2, 3], right [4, 5], root separator updated to 4
+    assert(!find_int(tree, 1, nullptr));
     assert(tree->root->type == INTERNAL_NODE);
-    assert(tree->root->node.internal.keys[0] == 4);
+    assert(slice_equals_int(tree->root->node.internal.keys[0], 4));
     for (int i = 2; i <= 5; i++) {
-        assert(b_plus_tree_find(tree, i, &val));
+        assert(find_int(tree, i, &val));
         assert(val == i * 10);
     }
     b_plus_tree_free(tree);
 
     // 2. Borrow from left leaf (order = 2)
-    // After inserting 1..5 and 0: left=[0, 1, 2], right=[3, 4, 5], root key=3
     tree = b_plus_tree_new(2);
     assert(tree != nullptr);
     for (int i = 1; i <= 5; i++) {
-        assert(b_plus_tree_insert(tree, i, i * 10));
+        assert(insert_int(tree, i, i * 10));
     }
-    assert(b_plus_tree_insert(tree, 0, 0));
-    assert(b_plus_tree_delete(tree, 5)); // right=[3, 4], no underflow yet
-    assert(b_plus_tree_delete(tree, 4)); // right=[3] -> borrows 2 from left
+    assert(insert_int(tree, 0, 0));
+    assert(delete_int(tree, 5));
+    assert(delete_int(tree, 4));
     assert(tree->size == 4);
-    assert(!b_plus_tree_find(tree, 4, nullptr));
-    assert(!b_plus_tree_find(tree, 5, nullptr));
-    // Left should now be [0, 1], right [2, 3], root separator updated to 2
+    assert(!find_int(tree, 4, nullptr));
+    assert(!find_int(tree, 5, nullptr));
     assert(tree->root->type == INTERNAL_NODE);
-    assert(tree->root->node.internal.keys[0] == 2);
+    assert(slice_equals_int(tree->root->node.internal.keys[0], 2));
     for (int i = 0; i <= 3; i++) {
-        assert(b_plus_tree_find(tree, i, &val));
+        assert(find_int(tree, i, &val));
         assert(val == i * 10);
     }
     b_plus_tree_free(tree);
@@ -187,14 +224,14 @@ static void b_plus_tree_test_leaf_borrow(void) {
     tree = b_plus_tree_new(1);
     assert(tree != nullptr);
     for (int i = 1; i <= 3; i++) {
-        assert(b_plus_tree_insert(tree, i, i * 10));
+        assert(insert_int(tree, i, i * 10));
     }
-    assert(b_plus_tree_delete(tree, 1));
+    assert(delete_int(tree, 1));
     assert(tree->size == 2);
-    assert(!b_plus_tree_find(tree, 1, nullptr));
-    assert(tree->root->node.internal.keys[0] == 3);
+    assert(!find_int(tree, 1, nullptr));
+    assert(slice_equals_int(tree->root->node.internal.keys[0], 3));
     for (int i = 2; i <= 3; i++) {
-        assert(b_plus_tree_find(tree, i, &val));
+        assert(find_int(tree, i, &val));
         assert(val == i * 10);
     }
     b_plus_tree_free(tree);
@@ -206,56 +243,52 @@ static void b_plus_tree_test_leaf_merge(void) {
     int val = 0;
 
     // 1. Merge into left sibling + root collapse (order = 2)
-    // Insert 1..5 -> [1, 2] and [3, 4, 5], root=[3]
     b_plus_tree* tree = b_plus_tree_new(2);
     assert(tree != nullptr);
     for (int i = 1; i <= 5; i++) {
-        assert(b_plus_tree_insert(tree, i, i * 10));
+        assert(insert_int(tree, i, i * 10));
     }
-    assert(b_plus_tree_delete(tree, 3)); // right becomes [4, 5] (min_records)
-    assert(b_plus_tree_delete(tree, 5)); // right underflows -> merges into left, root collapses
+    assert(delete_int(tree, 3));
+    assert(delete_int(tree, 5));
     assert(tree->size == 3);
     assert(tree->root->type == LEAF_NODE);
     assert(tree->root->node.leaf.next == nullptr);
-    assert(!b_plus_tree_find(tree, 3, nullptr));
-    assert(!b_plus_tree_find(tree, 5, nullptr));
+    assert(!find_int(tree, 3, nullptr));
+    assert(!find_int(tree, 5, nullptr));
 
     int expected1[3] = {1, 2, 4};
     for (int i = 0; i < 3; i++) {
-        assert(b_plus_tree_find(tree, expected1[i], &val));
+        assert(find_int(tree, expected1[i], &val));
         assert(val == expected1[i] * 10);
     }
-    // Continue deleting down to an empty tree
     for (int i = 0; i < 3; i++) {
-        assert(b_plus_tree_delete(tree, expected1[i]));
+        assert(delete_int(tree, expected1[i]));
     }
     assert(tree->size == 0);
     b_plus_tree_free(tree);
 
-    // 2. Merge with right sibling (leftmost child underflows) + verify leaf->next chain
-    // Insert 1..7 (order = 2) -> leaves [1, 2], [3, 4], [5, 6, 7], root=[3, 5]
+    // 2. Merge with right sibling + verify leaf->next chain
     tree = b_plus_tree_new(2);
     assert(tree != nullptr);
     for (int i = 1; i <= 7; i++) {
-        assert(b_plus_tree_insert(tree, i, i * 10));
+        assert(insert_int(tree, i, i * 10));
     }
-    assert(b_plus_tree_delete(tree, 1)); // [2] merges with [3, 4] -> [2, 3, 4], root=[5]
+    assert(delete_int(tree, 1));
     assert(tree->size == 6);
     assert(tree->root->type == INTERNAL_NODE);
     assert(tree->root->node.internal.size_keys == 1);
-    assert(tree->root->node.internal.keys[0] == 5);
-    assert(!b_plus_tree_find(tree, 1, nullptr));
+    assert(slice_equals_int(tree->root->node.internal.keys[0], 5));
+    assert(!find_int(tree, 1, nullptr));
     for (int i = 2; i <= 7; i++) {
-        assert(b_plus_tree_find(tree, i, &val));
+        assert(find_int(tree, i, &val));
         assert(val == i * 10);
     }
 
-    // Walk the leaf->next linked list from leftmost leaf
     b_plus_tree_leaf_node* leaf = &tree->root->node.internal.children[0]->node.leaf;
     int expected_key = 2;
     while (leaf != nullptr) {
         for (size_t i = 0; i < leaf->size_records; i++) {
-            assert(leaf->records[i].key == expected_key);
+            assert(slice_equals_int(leaf->records[i].key, expected_key));
             expected_key++;
         }
         leaf = leaf->next;
@@ -267,7 +300,7 @@ static void b_plus_tree_test_leaf_merge(void) {
 }
 
 static size_t verify_node(const b_plus_tree* t, const b_plus_tree_node* node, bool is_root,
-                          bool has_min, int min_key, bool has_max, int max_key, size_t depth,
+                          bool has_min, slice min_key, bool has_max, slice max_key, size_t depth,
                           int* expected_leaf_depth) {
     assert(node != nullptr);
 
@@ -283,15 +316,15 @@ static size_t verify_node(const b_plus_tree* t, const b_plus_tree_node* node, bo
             assert(*expected_leaf_depth == (int)depth);
         }
         for (size_t i = 0; i < leaf->size_records; i++) {
-            int k = leaf->records[i].key;
+            slice k = leaf->records[i].key;
             if (has_min) {
-                assert(k >= min_key);
+                assert(test_slice_cmp(k, min_key) >= 0);
             }
             if (has_max) {
-                assert(k < max_key);
+                assert(test_slice_cmp(k, max_key) < 0);
             }
             if (i > 0) {
-                assert(leaf->records[i - 1].key < k);
+                assert(test_slice_cmp(leaf->records[i - 1].key, k) < 0);
             }
         }
         return leaf->size_records;
@@ -307,24 +340,24 @@ static size_t verify_node(const b_plus_tree* t, const b_plus_tree_node* node, bo
     }
 
     for (size_t i = 0; i < internal->size_keys; i++) {
-        int k = internal->keys[i];
+        slice k = internal->keys[i];
         if (has_min) {
-            assert(k >= min_key);
+            assert(test_slice_cmp(k, min_key) >= 0);
         }
         if (has_max) {
-            assert(k < max_key);
+            assert(test_slice_cmp(k, max_key) < 0);
         }
         if (i > 0) {
-            assert(internal->keys[i - 1] < k);
+            assert(test_slice_cmp(internal->keys[i - 1], k) < 0);
         }
     }
 
     size_t total = 0;
     for (size_t i = 0; i < internal->size_children; i++) {
         bool child_has_min = (i > 0) ? true : has_min;
-        int child_min = (i > 0) ? internal->keys[i - 1] : min_key;
+        slice child_min = (i > 0) ? internal->keys[i - 1] : min_key;
         bool child_has_max = (i < internal->size_keys) ? true : has_max;
-        int child_max = (i < internal->size_keys) ? internal->keys[i] : max_key;
+        slice child_max = (i < internal->size_keys) ? internal->keys[i] : max_key;
         total += verify_node(t, internal->children[i], false, child_has_min, child_min,
                              child_has_max, child_max, depth + 1, expected_leaf_depth);
     }
@@ -334,10 +367,10 @@ static size_t verify_node(const b_plus_tree* t, const b_plus_tree_node* node, bo
 static void verify_b_plus_tree(const b_plus_tree* t) {
     assert(t != nullptr && t->root != nullptr);
     int leaf_depth = -1;
-    size_t tree_count = verify_node(t, t->root, true, false, 0, false, 0, 0, &leaf_depth);
+    slice empty = {.bytes = nullptr, .size = 0};
+    size_t tree_count = verify_node(t, t->root, true, false, empty, false, empty, 0, &leaf_depth);
     assert(tree_count == t->size);
 
-    // Walk leaf->next chain from leftmost leaf and check strictly sorted order + count
     const b_plus_tree_node* cur = t->root;
     while (cur->type != LEAF_NODE) {
         cur = cur->node.internal.children[0];
@@ -345,12 +378,12 @@ static void verify_b_plus_tree(const b_plus_tree* t) {
     const b_plus_tree_leaf_node* leaf = &cur->node.leaf;
     size_t chain_count = 0;
     bool has_prev = false;
-    int prev_key = 0;
+    slice prev_key = empty;
     while (leaf != nullptr) {
         for (size_t i = 0; i < leaf->size_records; i++) {
-            int k = leaf->records[i].key;
+            slice k = leaf->records[i].key;
             if (has_prev) {
-                assert(prev_key < k);
+                assert(test_slice_cmp(prev_key, k) < 0);
             }
             prev_key = k;
             has_prev = true;
@@ -366,15 +399,15 @@ static void b_plus_tree_test_delete_ascending(size_t order, int n) {
     assert(tree != nullptr);
 
     for (int i = 1; i <= n; i++) {
-        assert(b_plus_tree_insert(tree, i, i * 10));
+        assert(insert_int(tree, i, i * 10));
     }
     verify_b_plus_tree(tree);
 
     int val = 0;
     for (int i = 1; i <= n; i++) {
-        assert(b_plus_tree_delete(tree, i));
+        assert(delete_int(tree, i));
         verify_b_plus_tree(tree);
-        assert(!b_plus_tree_find(tree, i, &val));
+        assert(!find_int(tree, i, &val));
     }
     assert(tree->size == 0);
     assert(tree->root->type == LEAF_NODE);
@@ -388,15 +421,15 @@ static void b_plus_tree_test_delete_descending(size_t order, int n) {
     assert(tree != nullptr);
 
     for (int i = 1; i <= n; i++) {
-        assert(b_plus_tree_insert(tree, i, i * 10));
+        assert(insert_int(tree, i, i * 10));
     }
     verify_b_plus_tree(tree);
 
     int val = 0;
     for (int i = n; i >= 1; i--) {
-        assert(b_plus_tree_delete(tree, i));
+        assert(delete_int(tree, i));
         verify_b_plus_tree(tree);
-        assert(!b_plus_tree_find(tree, i, &val));
+        assert(!find_int(tree, i, &val));
     }
     assert(tree->size == 0);
     assert(tree->root->type == LEAF_NODE);
@@ -417,15 +450,15 @@ static void b_plus_tree_test_mixed_operations(size_t order) {
     for (int step = 0; step < 1500; step++) {
         state = state * 1664525u + 1013904223u;
         int key = (int)(state % KEY_RANGE);
-        unsigned int op = (state >> 8) % 3;
+        unsigned int op = (state / 256u) % 3;
 
         if (op == 0 || op == 1) {
-            int value = (int)(state & 0xFFFFu) - 32768;
-            assert(b_plus_tree_insert(tree, key, value));
+            int value = (int)(state % 65536u) - 32768;
+            assert(insert_int(tree, key, value));
             expected_present[key] = true;
             expected_values[key] = value;
         } else {
-            assert(b_plus_tree_delete(tree, key));
+            assert(delete_int(tree, key));
             expected_present[key] = false;
         }
 
@@ -434,7 +467,7 @@ static void b_plus_tree_test_mixed_operations(size_t order) {
         }
 
         int val = 0;
-        bool found = b_plus_tree_find(tree, key, &val);
+        bool found = find_int(tree, key, &val);
         assert(found == expected_present[key]);
         if (found) {
             assert(val == expected_values[key]);
@@ -444,7 +477,7 @@ static void b_plus_tree_test_mixed_operations(size_t order) {
     verify_b_plus_tree(tree);
     for (int k = 0; k < KEY_RANGE; k++) {
         int val = 0;
-        bool found = b_plus_tree_find(tree, k, &val);
+        bool found = find_int(tree, k, &val);
         assert(found == expected_present[k]);
         if (found) {
             assert(val == expected_values[k]);
@@ -455,13 +488,82 @@ static void b_plus_tree_test_mixed_operations(size_t order) {
     printf("PASS: b_plus_tree_test_mixed_operations(order=%zu)\n", order);
 }
 
-static void run_b_plus_tree_tests() {
+static void b_plus_tree_test_variable_length_keys(void) {
+    b_plus_tree* tree = b_plus_tree_new(2);
+    assert(tree != nullptr);
+
+    // Invalid empty/null slices should be rejected cleanly
+    slice null_slice = {.bytes = nullptr, .size = 0};
+    uint8_t dummy = 'x';
+    slice zero_len = {.bytes = &dummy, .size = 0};
+    assert(!b_plus_tree_insert(tree, null_slice, 1));
+    assert(!b_plus_tree_insert(tree, zero_len, 1));
+    assert(!b_plus_tree_find(tree, null_slice, nullptr));
+    assert(!b_plus_tree_delete(tree, zero_len));
+
+    // Shared prefixes and different lengths
+    const char* words[] = {"a", "ab", "abc", "aa", "b", "ba", "banana", "band", "cat", "car"};
+    size_t word_count = sizeof(words) / sizeof(words[0]);
+    for (size_t i = 0; i < word_count; i++) {
+        assert(b_plus_tree_insert(tree, str_slice(words[i]), (int)i));
+    }
+    verify_b_plus_tree(tree);
+
+    int val = 0;
+    for (size_t i = 0; i < word_count; i++) {
+        assert(b_plus_tree_find(tree, str_slice(words[i]), &val));
+        assert(val == (int)i);
+    }
+
+    // Binary keys containing zero bytes (must not stop at '\0')
+    uint8_t bin1[3] = {'a', 0, 'x'};
+    uint8_t bin2[3] = {'a', 0, 'y'};
+    assert(b_plus_tree_insert(tree, (slice){.bytes = bin1, .size = 3}, 101));
+    assert(b_plus_tree_insert(tree, (slice){.bytes = bin2, .size = 3}, 102));
+    assert(b_plus_tree_find(tree, (slice){.bytes = bin1, .size = 3}, &val) && val == 101);
+    assert(b_plus_tree_find(tree, (slice){.bytes = bin2, .size = 3}, &val) && val == 102);
+
+    // Reusing one stack buffer across inserts proves the tree clones key bytes
+    char buf[16];
+    for (int i = 0; i < 20; i++) {
+        int len = snprintf(buf, sizeof(buf), "key-%02d", i);
+        assert(len > 0);
+        assert(b_plus_tree_insert(tree, (slice){.bytes = (uint8_t*)buf, .size = (size_t)len}, i));
+    }
+    verify_b_plus_tree(tree);
+
+    for (int i = 0; i < 20; i++) {
+        int len = snprintf(buf, sizeof(buf), "key-%02d", i);
+        assert(b_plus_tree_find(tree, (slice){.bytes = (uint8_t*)buf, .size = (size_t)len}, &val));
+        assert(val == i);
+    }
+
+    // Delete everything and check invariants
+    for (size_t i = 0; i < word_count; i++) {
+        assert(b_plus_tree_delete(tree, str_slice(words[i])));
+        verify_b_plus_tree(tree);
+    }
+    assert(b_plus_tree_delete(tree, (slice){.bytes = bin1, .size = 3}));
+    assert(b_plus_tree_delete(tree, (slice){.bytes = bin2, .size = 3}));
+    for (int i = 0; i < 20; i++) {
+        int len = snprintf(buf, sizeof(buf), "key-%02d", i);
+        assert(b_plus_tree_delete(tree, (slice){.bytes = (uint8_t*)buf, .size = (size_t)len}));
+        verify_b_plus_tree(tree);
+    }
+    assert(tree->size == 0);
+
+    b_plus_tree_free(tree);
+    printf("PASS: b_plus_tree_test_variable_length_keys()\n");
+}
+
+static void run_b_plus_tree_tests(void) {
     b_plus_tree_test_simple_inserts();
     b_plus_tree_test_split();
     b_plus_tree_test_insert_multi_level();
     b_plus_tree_test_simple_delete();
     b_plus_tree_test_leaf_borrow();
     b_plus_tree_test_leaf_merge();
+    b_plus_tree_test_variable_length_keys();
 
     size_t orders[] = {1, 2, 3, 5};
     for (size_t i = 0; i < sizeof(orders) / sizeof(orders[0]); i++) {
@@ -472,6 +574,6 @@ static void run_b_plus_tree_tests() {
     printf("All B+ tree tests passed!\n");
 }
 
-int main() {
+int main(void) {
     run_b_plus_tree_tests();
 }
